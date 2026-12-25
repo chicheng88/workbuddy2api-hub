@@ -209,6 +209,9 @@ python -X utf8 tests/run_all.py
 
 ### Unreleased
 
+- 统计时区开关（`stats_tz_beijing`）对签到 / 活跃的当日闸门与积分包时间戳不生效：`can_checkin()` / `can_daily_chat()` / `can_report_activity()` 与 `_mark_checkin_done()` 用宿主机 `time.strftime` 判定「今天」，积分包的 `create_time` / 到期解析 / 查询起点与 `credits.updated_iso` 也是宿主机时区，导致跨零点闸门和活动历史的动作关联在 UTC 宿主机上整体差 8 小时。现在这些写入与比较统一走 `wb_time`，开关关闭时行为与原实现一致。
+- The statistics timezone switch (`stats_tz_beijing`) did not reach the check-in / activity day gates or credit-package stamps: `can_checkin()` / `can_daily_chat()` / `can_report_activity()` and `_mark_checkin_done()` compared "today" with host `time.strftime`, and package `create_time` / expiry parsing / query start plus `credits.updated_iso` used the host timezone too, shifting cross-midnight gates and activity-history action linkage by 8 hours on UTC hosts. These writes and comparisons now go through `wb_time`, which passes through unchanged when the switch is off.
+
 - CodeArts 的 `glm-5.3-flash` 已作为普通模型发布，但旧福利种子仍把它排除在 `provider-catalog.json` 的 `models` 之外，导致勾选后 Magpie 只拉到 3 个。现在按上游实际 `benefit` 标志分类同步到 Go 目录，并持久化与 `model_entries()` 一致的推理元数据（`glm-5.3-flash` 标记为不可关闭思考，其它已知模型保留支持的推理档位）。
 - `glm-5.3-flash` is now a regular CodeArts model, but the stale benefit seed kept it out of `provider-catalog.json` `models`, leaving Magpie with three of four selected models. Classification now follows the live `benefit` flag and persists reasoning metadata consistent with `model_entries()` (including always-thinking `glm-5.3-flash`).
 
