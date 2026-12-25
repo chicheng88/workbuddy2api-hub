@@ -209,6 +209,9 @@ python -X utf8 tests/run_all.py
 
 ### Unreleased
 
+- 语音（TTS/ASR）所有账号都失败时，不再统一回一句无信息量的 `502 {"code":"audio_upstream_failed","message":"audio request failed on every account"}`。上游真实的拒绝原因（401、402/429、5xx、AudioError、传输层异常）此前在换号重试里被逐个丢弃，排查时几种完全不同的故障长得一模一样。现在 `wb_audio.exhausted_error(last)` 保留最后一次失败的 code / message / detail（状态码仍是 502，没有失败记录时回退原文案），传输层异常单列 `audio_transport_error`。
+- When every audio (TTS/ASR) account fails, the gateway no longer answers with the blank `502 {"code":"audio_upstream_failed","message":"audio request failed on every account"}`. The real upstream reasons (401, 402/429, 5xx, `AudioError`, transport errors) were dropped on each retry, making very different failures look identical in logs. `wb_audio.exhausted_error(last)` now keeps the last failure's code / message / detail (status stays 502, falling back to the old text when there is no recorded failure), and transport errors get their own `audio_transport_error` code.
+
 - CodeArts 的 `glm-5.3-flash` 已作为普通模型发布，但旧福利种子仍把它排除在 `provider-catalog.json` 的 `models` 之外，导致勾选后 Magpie 只拉到 3 个。现在按上游实际 `benefit` 标志分类同步到 Go 目录，并持久化与 `model_entries()` 一致的推理元数据（`glm-5.3-flash` 标记为不可关闭思考，其它已知模型保留支持的推理档位）。
 - `glm-5.3-flash` is now a regular CodeArts model, but the stale benefit seed kept it out of `provider-catalog.json` `models`, leaving Magpie with three of four selected models. Classification now follows the live `benefit` flag and persists reasoning metadata consistent with `model_entries()` (including always-thinking `glm-5.3-flash`).
 
