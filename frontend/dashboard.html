@@ -1499,6 +1499,21 @@ button.page-nav-top:hover{background:var(--panel2);border-color:var(--accent);co
   #cards .card .v{font-size:16px}
   table.data-cards tr{padding:10px}
   .log-ts{font-size:11px}
+  /* 账号工具栏：≤400px 视口下「扫描桌面客户端 / 签到记录 / 导入 / 导出」这
+     一排要 289px，而 360px 视口里工具栏只有 284px，导出会被挤到第二行单独占
+     一排；「刷新积分 / 刷新凭证 / 测试 / 批量操作」同理。把分组内按钮的内边距
+     收到 0 9px、分组间距 3px、分组内边距 2px 后，两排各 4 个按钮都能放下，
+     高度仍是 36px，触控尺寸不变；字号保持 11.5px 不动，文字宽度与 390px
+     视口一致。 */
+  #accountsBody .toolbar .tb-group{gap:3px;padding:2px}
+  html[data-ui="next"] #accountsBody .toolbar .tb-group button.sec{
+    min-height:36px!important;height:36px;padding:0 9px!important;
+    display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;
+  }
+  html[data-ui="next"] #accountsBody .toolbar > button,
+  html[data-ui="next"] #accountsBody .toolbar .tb-checkin button{
+    padding:0 10px!important;
+  }
 }
 @media (max-width: 860px){
   /* 窄屏 4 卡时自然排成 2×2，去掉旧的 3 卡强制重排规则。 */

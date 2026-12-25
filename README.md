@@ -209,6 +209,9 @@ python -X utf8 tests/run_all.py
 
 ### Unreleased
 
+- 手机端 ≤400px 视口（iPhone SE/mini 一档）下，账号工具栏里「扫描桌面客户端 / 签到记录 / 导入 / 导出」一排需要 289px，而 360px 视口里工具栏只有 284px，导出按钮被挤到第二行单独占一排；「刷新积分 / 刷新凭证 / 测试 / 批量操作」同理。现在 ≤400px 把分组内按钮内边距收到 `0 9px`、分组间距 3px、分组内边距 2px，两排各 4 个按钮都能放下，高度仍是 36px，触控尺寸与字号不变。
+- On phones ≤400px wide (iPhone SE/mini class), the account toolbar row 「扫描桌面客户端 / 签到记录 / 导入 / 导出」 needs 289px while the toolbar is only 284px at 360px viewport, so the export button wraps onto its own line; the same happens to 「刷新积分 / 刷新凭证 / 测试 / 批量操作」. At ≤400px, grouped button padding is now reduced to `0 9px` with 3px group gap and 2px group padding, fitting four buttons per row at the same 36px height, touch size and font size.
+
 - CodeArts 的 `glm-5.3-flash` 已作为普通模型发布，但旧福利种子仍把它排除在 `provider-catalog.json` 的 `models` 之外，导致勾选后 Magpie 只拉到 3 个。现在按上游实际 `benefit` 标志分类同步到 Go 目录，并持久化与 `model_entries()` 一致的推理元数据（`glm-5.3-flash` 标记为不可关闭思考，其它已知模型保留支持的推理档位）。
 - `glm-5.3-flash` is now a regular CodeArts model, but the stale benefit seed kept it out of `provider-catalog.json` `models`, leaving Magpie with three of four selected models. Classification now follows the live `benefit` flag and persists reasoning metadata consistent with `model_entries()` (including always-thinking `glm-5.3-flash`).
 
