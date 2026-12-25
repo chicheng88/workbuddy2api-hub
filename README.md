@@ -209,6 +209,8 @@ python -X utf8 tests/run_all.py
 
 ### Unreleased
 
+- **修复 5xx 响应体非字节时的 `http_error_detail` 崩溃**：`urllib.error.HTTPError` 无 `fp` 时 `read()` 返回空串 `""` 而不是 `bytes`，`http_error_detail()` 无条件 `.decode()` 抛 `AttributeError`，把 502/503/504 的出口退避、500 的延迟刷新与模型级 5xx 判定整条打断（`_test_breaker_fairness.py` / `_test_egress_backoff.py` / `_test_pool_backoff.py` 因此各挂 1~2 例）。现在非 `bytes` 响应体按文本编码成 UTF-8 字节，`read_http_error()` 也做同样归一，并补两例回归。 / **Fix `http_error_detail` crash on non-bytes 5xx bodies**: when `urllib.error.HTTPError` has no `fp`, `read()` returns the empty string `""` rather than `bytes`, and the unconditional `.decode()` raised `AttributeError`, breaking the 502/503/504 egress backoff, the 500 delayed-refresh and the model-scoped 5xx checks (`_test_breaker_fairness.py` / `_test_egress_backoff.py` / `_test_pool_backoff.py` each failed 1-2 cases). Non-bytes bodies are now encoded to UTF-8 bytes and `read_http_error()` normalises the same way, with two regression cases added.
+
 - CodeArts 的 `glm-5.3-flash` 已作为普通模型发布，但旧福利种子仍把它排除在 `provider-catalog.json` 的 `models` 之外，导致勾选后 Magpie 只拉到 3 个。现在按上游实际 `benefit` 标志分类同步到 Go 目录，并持久化与 `model_entries()` 一致的推理元数据（`glm-5.3-flash` 标记为不可关闭思考，其它已知模型保留支持的推理档位）。
 - `glm-5.3-flash` is now a regular CodeArts model, but the stale benefit seed kept it out of `provider-catalog.json` `models`, leaving Magpie with three of four selected models. Classification now follows the live `benefit` flag and persists reasoning metadata consistent with `model_entries()` (including always-thinking `glm-5.3-flash`).
 

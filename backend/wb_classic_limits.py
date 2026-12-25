@@ -591,6 +591,8 @@ def http_error_detail(exc, limit=600):
         raw = exc.read(limit)
     except Exception:
         return ""
+    if not isinstance(raw, (bytes, bytearray)):
+        raw = str(raw or "").encode("utf-8", "replace")
     try:
         exc.wb_body = raw
     except Exception:
@@ -602,9 +604,13 @@ def read_http_error(exc, limit=600):
     """The body read by http_error_detail, or a fresh read for other errors."""
     raw = getattr(exc, "wb_body", None)
     if raw is not None:
+        if not isinstance(raw, (bytes, bytearray)):
+            raw = str(raw or "").encode("utf-8", "replace")
         return raw[:limit]
     try:
         raw = exc.read(limit)
+        if not isinstance(raw, (bytes, bytearray)):
+            raw = str(raw or "").encode("utf-8", "replace")
         if os.environ.get("WB_CACHE_HTTP_ERROR_BODY", "").strip().lower() in ("1", "true", "yes", "on"):
             exc.wb_body = raw
         return raw
