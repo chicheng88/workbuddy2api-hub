@@ -3708,6 +3708,13 @@ class Account(object):
         if self.is_enterprise():
             return {"ok": False, "error": "enterprise accounts do not support checkin"}
         res = self._checkin_upstream()
+        if res.get("ok"):
+            # 签到成功即刷新积分快照：面板的剩余积分与积分包列表跟着变，
+            # 不用等下一轮后台刷新。刷新失败不影响签到结果。
+            try:
+                self.fetch_credits()
+            except Exception:
+                pass
         wb_activity.record_attempt(self, wb_activity.TASK_CHECKIN, trigger, res)
         return res
 

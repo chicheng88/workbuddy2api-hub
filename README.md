@@ -209,6 +209,9 @@ python -X utf8 tests/run_all.py
 
 ### Unreleased
 
+- 签到成功后立即刷新积分快照：此前 `Account.checkin()` 只写 `last_checkin`，面板的剩余积分与积分包列表要等下一轮后台刷新才更新，用户刚签完看到「+100 积分」但总数没变。现在签到成功会顺手调用一次 `fetch_credits()`，刷新失败不影响签到结果。
+- Refreshing credits right after a successful check-in: `Account.checkin()` used to only write `last_checkin`, so the panel's remaining credits and package list stayed stale until the next background refresh. A successful check-in now calls `fetch_credits()` once; a refresh failure does not affect the check-in result.
+
 - CodeArts 的 `glm-5.3-flash` 已作为普通模型发布，但旧福利种子仍把它排除在 `provider-catalog.json` 的 `models` 之外，导致勾选后 Magpie 只拉到 3 个。现在按上游实际 `benefit` 标志分类同步到 Go 目录，并持久化与 `model_entries()` 一致的推理元数据（`glm-5.3-flash` 标记为不可关闭思考，其它已知模型保留支持的推理档位）。
 - `glm-5.3-flash` is now a regular CodeArts model, but the stale benefit seed kept it out of `provider-catalog.json` `models`, leaving Magpie with three of four selected models. Classification now follows the live `benefit` flag and persists reasoning metadata consistent with `model_entries()` (including always-thinking `glm-5.3-flash`).
 
