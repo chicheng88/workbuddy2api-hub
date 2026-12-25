@@ -128,5 +128,62 @@ class CheckinWriteGateTests(unittest.TestCase):
         self.assertEqual(last, "")
 
 
+class IntlCheckinStatusSnapshotTests(unittest.TestCase):
+    """国际版积分刷新也要抓签到状态，否则详情页的「签到奖励」永远空着。"""
+
+    def _intl_account(self, directory):
+        account = wb_accounts.Account(
+            {"uid": "intlcheckin", "accessToken": "token", "realm": "intl"},
+            path=os.path.join(directory, "intlcheckin.json"))
+        account.headers = lambda purpose=None: {}
+        return account
+
+    def _run_fallback(self, account, status_payload, existing=None):
+        account.credits = existing
+        empty = {"code": 0, "data": {"Response": {"Data": {"Accounts": []}}}}
+
+        def fake(url, **kwargs):
+            if url.endswith(wb_accounts.CHECKIN_STATUS_PATH):
+                if isinstance(status_payload, Exception):
+                    raise status_payload
+                return status_payload
+            return empty
+
+        with mock.patch.object(wb_accounts, "http_json", fake):
+            return account._fetch_credits_fallback()
+
+    def test_fallback_records_checkin_status_for_intl(self):
+        with tempfile.TemporaryDirectory(prefix="checkin-") as directory:
+            account = self._intl_account(directory)
+            status = {"code": 0, "data": {
+                "today_checked_in": True, "streak_days": 4,
+                "daily_credit": 25, "today_credit": 25, "active": True}}
+            res = self._run_fallback(account, status)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["credits"]["checkin"]["today_checked_in"], True)
+            self.assertEqual(res["credits"]["checkin"]["today_credit"], 25)
+            self.assertEqual(res["credits"]["checkin"]["streak_days"], 4)
+
+    def test_status_fetch_failure_keeps_the_previous_snapshot(self):
+        with tempfile.TemporaryDirectory(prefix="checkin-") as directory:
+            account = self._intl_account(directory)
+            previous = {"today_checked_in": True, "streak_days": 2,
+                        "daily_credit": 25, "today_credit": 25, "active": True}
+            res = self._run_fallback(account, RuntimeError("status down"),
+                                     existing={"remain": 10, "checkin": previous})
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["credits"]["checkin"], previous)
+
+    def test_empty_status_payload_keeps_the_previous_snapshot(self):
+        with tempfile.TemporaryDirectory(prefix="checkin-") as directory:
+            account = self._intl_account(directory)
+            previous = {"today_checked_in": False, "streak_days": 1,
+                        "daily_credit": 25, "today_credit": 0, "active": True}
+            res = self._run_fallback(account, {"code": 0, "data": {}},
+                                     existing={"remain": 10, "checkin": previous})
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["credits"]["checkin"], previous)
+
+
 if __name__ == "__main__":
     unittest.main()

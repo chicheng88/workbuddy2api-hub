@@ -3965,6 +3965,35 @@ class Account(object):
         msg = str(self.last_error or err_str)
         return False, {"ok": False, "error": msg}
 
+    def _fetch_checkin_status(self, headers):
+        """每日签到状态快照（`credits.checkin`）；拿不到返回 None。
+
+        国内版详细积分路径与国际版 fallback 路径共用：签到状态端点两端都在
+        `chat_upstream` 上，且和签到本身一样要求 Electron 渲染进程 UA，沿用
+        billing_ua 会拿不到 today_checked_in。失败一律吞掉，不影响积分刷新。
+        """
+        cfg = get_realm_config(self.realm)
+        try:
+            checkin_url = cfg.get("chat_upstream", "https://copilot.tencent.com") + CHECKIN_STATUS_PATH
+            checkin_headers = dict(headers)
+            checkin_headers["User-Agent"] = wb_identity.checkin_ua(self.realm)
+            checkin_headers.pop("Accept-Language", None)
+            c_res = http_json(checkin_url, data=b"{}", method="POST", headers=checkin_headers,
+                              timeout=10, proxy=self.proxy)
+            c_data = c_res.get("data") or {}
+            if not isinstance(c_data, dict) or not (
+                    "today_checked_in" in c_data or "active" in c_data):
+                return None
+            return {
+                "today_checked_in": c_data.get("today_checked_in", False),
+                "streak_days": c_data.get("streak_days", 0),
+                "daily_credit": c_data.get("daily_credit", 0),
+                "today_credit": c_data.get("today_credit", 0),
+                "active": c_data.get("active", True),
+            }
+        except Exception:
+            return None
+
     def _fetch_credits_cn_detailed(self):
         cfg = get_realm_config(self.realm)
         headers = self.headers(purpose="billing")
@@ -4023,25 +4052,7 @@ class Account(object):
                 paid_url, {"PackageCodes": pkg_codes, "Status": [0, 3], "NeedRenewInfo": True}, headers)
 
         # 4. 每日签到状态
-        checkin_info = None
-        try:
-            checkin_url = cfg.get("chat_upstream", "https://copilot.tencent.com") + CHECKIN_STATUS_PATH
-            checkin_headers = dict(headers)
-            checkin_headers["User-Agent"] = wb_identity.checkin_ua(self.realm)
-            checkin_headers.pop("Accept-Language", None)
-            c_res = http_json(checkin_url, data=b"{}", method="POST", headers=checkin_headers,
-                              timeout=10, proxy=self.proxy)
-            c_data = c_res.get("data") or {}
-            if c_data:
-                checkin_info = {
-                    "today_checked_in": c_data.get("today_checked_in", False),
-                    "streak_days": c_data.get("streak_days", 0),
-                    "daily_credit": c_data.get("daily_credit", 0),
-                    "today_credit": c_data.get("today_credit", 0),
-                    "active": c_data.get("active", True),
-                }
-        except Exception:
-            pass
+        checkin_info = self._fetch_checkin_status(headers)
 
         packages = []
         seen_account_ids = set()
@@ -4175,6 +4186,11 @@ class Account(object):
                 "days_left": ep["days_left"],
             }
 
+        prev_checkin = (getattr(self, "credits", {}).get("checkin")
+                        if isinstance(getattr(self, "credits", None), dict) else None)
+        checkin_info = self._fetch_checkin_status(headers) if self.realm == "intl" else prev_checkin
+        if checkin_info is None:
+            checkin_info = prev_checkin
         self.credits = {
             "remain": tot_remain,
             "used": tot_used,
@@ -4184,7 +4200,7 @@ class Account(object):
             # 国际版的 `get-user-resource` 没有档位字段，这里用计费摘要的结论
             # （#505）；摘要还没跑过时按免费处理，与旧行为一致。
             "is_paid_user": bool(self.tier_paid()),
-            "checkin": getattr(self, "credits", {}).get("checkin") if isinstance(getattr(self, "credits", None), dict) else None,
+            "checkin": checkin_info,
             "earliest_expiring": earliest_expiring,
             "packages": packages,
             "updated_at": time.time(),

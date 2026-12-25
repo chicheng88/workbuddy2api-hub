@@ -209,6 +209,8 @@ python -X utf8 tests/run_all.py
 
 ### Unreleased
 
+- **国际版积分快照补写签到状态**：`_fetch_credits_cn_detailed()` 的 `checkin-activity-status` 查询抽成 `_fetch_checkin_status()`，国际版积分刷新（`_fetch_credits_fallback()`）也抓这份状态写入 `credits.checkin`，面板积分明细里的「每日签到 / 连续天数 / 签到奖励」在国际版账号上不再空着；查询失败或空载荷保留上一份快照，不写空值。 / **Record check-in status in the intl credit snapshot**: the `checkin-activity-status` query in `_fetch_credits_cn_detailed()` moves into `_fetch_checkin_status()`, and the intl credit refresh (`_fetch_credits_fallback()`) now fetches the same status into `credits.checkin`, so the panel's daily check-in / streak / reward rows are populated for intl accounts; a failed query or empty payload keeps the previous snapshot instead of writing blanks.
+
 - CodeArts 的 `glm-5.3-flash` 已作为普通模型发布，但旧福利种子仍把它排除在 `provider-catalog.json` 的 `models` 之外，导致勾选后 Magpie 只拉到 3 个。现在按上游实际 `benefit` 标志分类同步到 Go 目录，并持久化与 `model_entries()` 一致的推理元数据（`glm-5.3-flash` 标记为不可关闭思考，其它已知模型保留支持的推理档位）。
 - `glm-5.3-flash` is now a regular CodeArts model, but the stale benefit seed kept it out of `provider-catalog.json` `models`, leaving Magpie with three of four selected models. Classification now follows the live `benefit` flag and persists reasoning metadata consistent with `model_entries()` (including always-thinking `glm-5.3-flash`).
 
