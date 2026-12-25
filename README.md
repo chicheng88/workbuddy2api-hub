@@ -209,6 +209,8 @@ python -X utf8 tests/run_all.py
 
 ### Unreleased
 
+- **积分明细弹窗每次打开滚回顶部**：`openCreditsDetail()` 打开时把 `.modal-bd` 的 `scrollTop` 归零。积分包按到期时间排序、签到与免费包排在最前，上一次看明细滚到中间后重新打开会停在旧位置，看起来像签到积分没到账。 / **Reset the credit-detail modal scroll on open**: `openCreditsDetail()` now sets `.modal-bd`'s `scrollTop` back to 0, so reopening after scrolling no longer lands mid-table with the check-in and free-plan packages scrolled out of view.
+
 - CodeArts 的 `glm-5.3-flash` 已作为普通模型发布，但旧福利种子仍把它排除在 `provider-catalog.json` 的 `models` 之外，导致勾选后 Magpie 只拉到 3 个。现在按上游实际 `benefit` 标志分类同步到 Go 目录，并持久化与 `model_entries()` 一致的推理元数据（`glm-5.3-flash` 标记为不可关闭思考，其它已知模型保留支持的推理档位）。
 - `glm-5.3-flash` is now a regular CodeArts model, but the stale benefit seed kept it out of `provider-catalog.json` `models`, leaving Magpie with three of four selected models. Classification now follows the live `benefit` flag and persists reasoning metadata consistent with `model_entries()` (including always-thinking `glm-5.3-flash`).
 
