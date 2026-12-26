@@ -209,6 +209,9 @@ python -X utf8 tests/run_all.py
 
 ### Unreleased
 
+- 统计时区开关（`stats_tz_beijing`）对签到 / 活跃的当日闸门与积分包时间戳不生效：`can_checkin()` / `can_daily_chat()` / `can_report_activity()` 与 `_mark_checkin_done()` 用宿主机 `time.strftime` 判定「今天」，积分包的 `create_time` / 到期解析 / 查询起点与 `credits.updated_iso` 也是宿主机时区，导致跨零点闸门和活动历史的动作关联在 UTC 宿主机上整体差 8 小时。现在这些写入与比较统一走 `wb_time`，开关关闭时行为与原实现一致。
+- The statistics timezone switch (`stats_tz_beijing`) did not reach the check-in / activity day gates or credit-package stamps: `can_checkin()` / `can_daily_chat()` / `can_report_activity()` and `_mark_checkin_done()` compared "today" with host `time.strftime`, and package `create_time` / expiry parsing / query start plus `credits.updated_iso` used the host timezone too, shifting cross-midnight gates and activity-history action linkage by 8 hours on UTC hosts. These writes and comparisons now go through `wb_time`, which passes through unchanged when the switch is off.
+
 - 签到成功后立即刷新积分快照：此前 `Account.checkin()` 只写 `last_checkin`，面板的剩余积分与积分包列表要等下一轮后台刷新才更新，用户刚签完看到「+100 积分」但总数没变。现在签到成功会顺手调用一次 `fetch_credits()`，刷新失败不影响签到结果。
 - Refreshing credits right after a successful check-in: `Account.checkin()` used to only write `last_checkin`, so the panel's remaining credits and package list stayed stale until the next background refresh. A successful check-in now calls `fetch_credits()` once; a refresh failure does not affect the check-in result.
 

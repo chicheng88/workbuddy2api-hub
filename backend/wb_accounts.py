@@ -27,6 +27,7 @@ import wb_identity
 import wb_settings
 import wb_socks5
 import wb_tiers
+import wb_time
 import wb_upstream_pool
 import wb_webagent
 import wb_webprompts
@@ -719,7 +720,7 @@ def deduction_end_text(acc):
     if stamp > 1e11:
         stamp /= 1000.0
     try:
-        return time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(stamp))
+        return wb_time.strftime("%Y-%m-%d %H:%M:%S", wb_time.localtime(stamp))
     except (OSError, ValueError):
         return ""
 
@@ -3004,7 +3005,7 @@ class Account(object):
             return False
         if not self.last_checkin:
             return True
-        today_str = time.strftime("%Y-%m-%d")
+        today_str = wb_time.strftime("%Y-%m-%d")
         return not str(self.last_checkin).startswith(today_str)
 
     def can_daily_chat(self):
@@ -3016,7 +3017,7 @@ class Account(object):
             return False
         if not self.last_daily_chat:
             return True
-        today_str = time.strftime("%Y-%m-%d")
+        today_str = wb_time.strftime("%Y-%m-%d")
         return not str(self.last_daily_chat).startswith(today_str)
 
     def can_report_activity(self):
@@ -3030,7 +3031,7 @@ class Account(object):
             return False
         if not self.last_activity_report:
             return True
-        today_str = time.strftime("%Y-%m-%d")
+        today_str = wb_time.strftime("%Y-%m-%d")
         return not str(self.last_activity_report).startswith(today_str)
 
     def web_headers(self):
@@ -3754,7 +3755,7 @@ class Account(object):
                             "每日活跃对话：网页通道证书校验失败，已回退对话活跃上报（%s）"
                             % (fb.get("msg") or ""))
         if web_ok:
-            self.last_daily_chat = time.strftime("%Y-%m-%d %H:%M:%S")
+            self.last_daily_chat = wb_time.strftime("%Y-%m-%d %H:%M:%S")
             if self.path and os.path.exists(os.path.dirname(self.path)):
                 self.save(os.path.dirname(self.path))
         return result
@@ -3788,10 +3789,10 @@ class Account(object):
         already 只在当天还没有记录时才补写：保留当天真实签到时间（可能是 9 点
         那轮定时器签的），不要被用户晚上又点一次覆盖成点击时刻。
         """
-        today = time.strftime("%Y-%m-%d")
+        today = wb_time.strftime("%Y-%m-%d")
         if state == "already" and str(self.last_checkin or "").startswith(today):
             return
-        self.last_checkin = time.strftime("%Y-%m-%d %H:%M:%S")
+        self.last_checkin = wb_time.strftime("%Y-%m-%d %H:%M:%S")
         if self.path and os.path.exists(os.path.dirname(self.path)):
             self.save(os.path.dirname(self.path))
 
@@ -3853,7 +3854,7 @@ class Account(object):
         base = None if self.realm == "cn" else self.chat_base_url()
         if not wb_tasks.report_events(self, [event], base=base):
             return {"ok": False, "error": "活跃上报被上游拒绝（未返回 code=0）"}
-        self.last_activity_report = time.strftime("%Y-%m-%d %H:%M:%S")
+        self.last_activity_report = wb_time.strftime("%Y-%m-%d %H:%M:%S")
         if self.path and os.path.exists(os.path.dirname(self.path)):
             self.save(os.path.dirname(self.path))
         days = wb_tasks.fetch_streak_days(self)
@@ -3903,7 +3904,7 @@ class Account(object):
                 ts = float(raw_create)
                 if ts > 1e11:
                     ts /= 1000.0
-                create_time = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(ts))
+                create_time = wb_time.strftime("%Y-%m-%d %H:%M:%S", wb_time.localtime(ts))
             except Exception:
                 create_time = str(raw_create)
 
@@ -3918,7 +3919,7 @@ class Account(object):
         if expire_time_str:
             try:
                 clean_time = expire_time_str.replace("T", " ")[:19]
-                end_ts = time.mktime(time.strptime(clean_time, "%Y-%m-%d %H:%M:%S"))
+                end_ts = wb_time.mktime(time.strptime(clean_time, "%Y-%m-%d %H:%M:%S"))
                 diff_sec = end_ts - time.time()
                 if diff_sec > EXPIRY_SENTINEL_DAYS * 86400.0:
                     no_expiry = True
@@ -4189,7 +4190,7 @@ class Account(object):
             "earliest_expiring": earliest_expiring,
             "packages": packages,
             "updated_at": time.time(),
-            "updated_iso": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "updated_iso": wb_time.strftime("%Y-%m-%d %H:%M:%S"),
         }
         if self.path and os.path.exists(os.path.dirname(self.path)):
             self.save(os.path.dirname(self.path))
@@ -4197,7 +4198,7 @@ class Account(object):
 
     def _fetch_credits_fallback(self):
         cfg = get_realm_config(self.realm)
-        now = time.strftime("%Y-%m-%d %H:%M:%S")
+        now = wb_time.strftime("%Y-%m-%d %H:%M:%S")
         body = {
             "PageNumber": 1,
             "PageSize": 100,
@@ -4275,7 +4276,7 @@ class Account(object):
             "earliest_expiring": earliest_expiring,
             "packages": packages,
             "updated_at": time.time(),
-            "updated_iso": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "updated_iso": wb_time.strftime("%Y-%m-%d %H:%M:%S"),
         }
         if self.path and os.path.exists(os.path.dirname(self.path)):
             self.save(os.path.dirname(self.path))
@@ -4382,7 +4383,7 @@ class Account(object):
             "earliest_expiring": None,
             "packages": [package] if size > 0 else [],
             "updated_at": time.time(),
-            "updated_iso": time.strftime("%Y-%m-%d %H:%M:%S"),
+            "updated_iso": wb_time.strftime("%Y-%m-%d %H:%M:%S"),
         }
         if self.path and os.path.exists(os.path.dirname(self.path)):
             self.save(os.path.dirname(self.path))

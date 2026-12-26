@@ -8,6 +8,7 @@
 并且它拿到 HTTP 200 就先写 `last_checkin`，于是当天 `can_checkin()` 恒为
 False，9 点与 21 点两轮都不会重试，这次失败被永久放弃。
 """
+import calendar
 import io
 import os
 import sys
@@ -20,6 +21,7 @@ from unittest import mock
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "backend"))
 
 import wb_accounts
+import wb_time
 
 
 def _account(directory):
@@ -221,6 +223,75 @@ class CheckinCreditRefreshTests(unittest.TestCase):
                                       side_effect=RuntimeError("billing down")):
                 result = account.checkin(trigger="manual")
             self.assertTrue(result["ok"])
+
+
+class StatisticsTimezoneGateTests(unittest.TestCase):
+    """统计时区开启后，签到 / 活跃的当日闸门与时间戳按北京时间算。"""
+
+    def setUp(self):
+        self._orig = wb_time.enabled()
+
+    def tearDown(self):
+        wb_time.set_enabled(self._orig)
+
+    def test_can_checkin_uses_statistics_timezone_day(self):
+        # 2026-12-23 16:30 UTC == 2026-12-24 00:30 北京时间
+        epoch = calendar.timegm((2026, 12, 23, 16, 30, 0, 0, 0, 0))
+        fixed = time.gmtime(epoch + wb_time.BEIJING_OFFSET)
+        wb_time.set_enabled(True)
+        with tempfile.TemporaryDirectory(prefix="checkin-") as directory:
+            account = _account(directory)
+            with mock.patch.object(wb_time, "localtime", lambda *a: fixed):
+                account.last_checkin = "2026-12-24 00:10:00"
+                self.assertFalse(account.can_checkin())
+                account.last_checkin = "2026-12-23 23:50:00"
+                self.assertTrue(account.can_checkin())
+                account.last_daily_chat = "2026-12-24 00:10:00"
+                self.assertFalse(account.can_daily_chat())
+                account.last_activity_report = "2026-12-24 00:10:00"
+                self.assertFalse(account.can_report_activity())
+
+    def test_mark_checkin_done_writes_statistics_timezone_stamp(self):
+        epoch = calendar.timegm((2026, 12, 23, 16, 30, 0, 0, 0, 0))
+        fixed = time.gmtime(epoch + wb_time.BEIJING_OFFSET)
+        wb_time.set_enabled(True)
+        with tempfile.TemporaryDirectory(prefix="checkin-") as directory:
+            account = _account(directory)
+            account.last_checkin = ""
+            with mock.patch.object(wb_time, "localtime", lambda *a: fixed):
+                account._mark_checkin_done("checked")
+            self.assertEqual(account.last_checkin, "2026-12-24 00:30:00")
+
+
+class PackageStampTimezoneTests(unittest.TestCase):
+    """积分包时间戳与统计时区对齐：否则「积分获取历史」的动作关联整体差 8 小时。"""
+
+    def setUp(self):
+        self._orig = wb_time.enabled()
+
+    def tearDown(self):
+        wb_time.set_enabled(self._orig)
+
+    def test_create_time_and_expiry_follow_statistics_timezone(self):
+        wb_time.set_enabled(True)
+        account = _account("")
+        account.headers = lambda purpose=None: {}
+        # 2026-12-24 03:17:35 UTC == 北京时间 11:17:35
+        raw = {
+            "PackageName": "Check-in Bonus Credits",
+            "PackageCode": "P1",
+            "CycleCapacitySize": 25,
+            "CycleCapacityRemain": 25,
+            "CycleCapacityUsed": 0,
+            "CreateTime": 1798082255000,
+            "DeductionEndTime": 1798732799000,
+        }
+        pkg = account._parse_package_account(raw)
+        self.assertEqual(pkg["create_time"], "2026-12-24 11:17:35")
+        self.assertEqual(pkg["expire_time"], "2026-12-31 23:59:59")
+        expected_days = (wb_time.mktime((2026, 12, 31, 23, 59, 59, 0, 0, 0))
+                         - time.time()) / 86400.0
+        self.assertAlmostEqual(pkg["days_left"], round(expected_days, 1), delta=0.15)
 
 
 if __name__ == "__main__":
