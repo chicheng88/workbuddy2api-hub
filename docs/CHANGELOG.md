@@ -1,5 +1,9 @@
 ## Unreleased
 
+- **修复 CodeArts 积分耗尽与凭证失效处理（关闭 #243、#244、#245）**：Go 内核 `parseProviderError` 补读 `error_msg`，并将 CodeArts `HTTP 400 / 402 / 429` 及内嵌 SSE `TM.00001050` / 积分耗尽文案统一映射为 `429` 并冷却账号 10 分钟（#243）；Python 内核 `refresh_token_for` 统一识别 `refresh code has expired`、`invalid refresh token` 等失效文案以正确标记 `needs_relogin`（#244）；Python 内核 `open_chat` 对 `CREDIT_EXHAUSTED` 增加按账号指数退避（600s → 1200s → 2400s → 3600s，成功即清零）、单请求最多探测 4 个耗尽账号、全池因积分耗尽冷却时直接返回带 `reset_at` 的 `429`，并由 `wb_http_core._error` 补发 `Retry-After` 响应头（#245）。
+- **放宽 Go 内核换号重试上限（关闭 #246）**：`deep_engine.go` 新增 `deepRetryCap()`，对 `401` / `429` / 首包前瞬时失败按 `clamp(账号数 - 1, 2, 8)` 动态重试（`provider` 分支同步支持 `401` 换号），`5xx` 保持最多 2 次重试。
+- **修复「每日积分换算」小样本尖峰拉偏纵轴（关闭 #236）**：`#modelCreditTrend` 新增默认勾选的「隐藏小样本尖峰」开关（`< 10 笔且 < 100K Token`）；存在可靠样本日时将其排除出曲线与纵轴缩放，全为小样本时按灰色绘制并防止 `max <= 0` 异常，表格仍保留全部日期并标示 `小样本` 徽标。
+- **合入社区 PR #247、#249–#254（感谢 @qq928820655）**：修复 `HTTPError` 无 `fp` 时的 `http_error_detail` 崩溃（#247）、国际版积分刷新同步写入签到状态（#249）、积分明细弹窗打开滚回顶部（#250）、`≤400px` 手机端账号工具栏两排各 4 按钮对齐（#251）、签到成功后顺手刷新积分快照（#252）、签到/活跃当日闸门与积分包时间戳对齐统计时区（#253）、TTS/ASR 换号耗尽保留真实上游错误原因（#254）。
 - **5.13.x 真机协议补齐（Python + Go）**：桌面端与 CLI 出站 chat body 补齐 `cache_retention: "long"`、`reasoning_summary: "auto"`（开启思考时）与 `extra_vars`（含 `initiator` / `interactionType` / JSON 字符串 `harnessMetadata` 与按会话派生的稳定 UUIDv7 `contextWindowId`，遵循「缺才补、已有不动」）；`desktop_compat` 模式补齐 `X-Auth-Method` 与 `X-Feature-Module: chat`。
 - **流尾半截 `tool_call` JSON 校验（Python + Go）**：流式转发收尾时按 `index`/`id` 校验累计的 `tool_calls[].function.arguments` 是否为合法 JSON，不修改已下发字节与 HTTP 状态码，发现截断时将该请求记为 `upstream_aborted` 并输出 `WARN` 归类日志，便于排查 Agent 断尾问题。
 - **运行日志「错误与警告汇总」面板升级**：支持按时间窗口（近 1 小时 / 今日 / 全部缓冲）和错误类型（`12153 / 会话吊销`、`11140 / 账号封禁`、`6004 / 额度撞线`、`工具调用被剪断`、`429 / 上游限流`、`401 / 凭证失效`、`5xx / 上游异常`）优先级聚合，提供样本预览、一键筛选与「标为已读 / 隐藏已读 / 全部标为已读」（新错误到达自动重新亮起）。

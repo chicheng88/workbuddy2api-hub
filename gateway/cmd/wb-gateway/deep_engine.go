@@ -410,6 +410,20 @@ func isFreeModelPolicyRealm(p *deepPolicy, model, realm string) bool {
 	return false
 }
 
+func deepRetryCap(accountCount int, authOrCredit bool) int {
+	if !authOrCredit {
+		return 2
+	}
+	limit := accountCount - 1
+	if limit < 2 {
+		limit = 2
+	}
+	if limit > 8 {
+		limit = 8
+	}
+	return limit
+}
+
 func requestRealm(r *http.Request) string {
 	if realm := strings.TrimSpace(r.Header.Get("X-Realm")); realm != "" {
 		return realm
@@ -1148,7 +1162,8 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 					status = 502
 				}
 				retry5xx := p.RetryTransient && chat && (status == 500 || status == 502 || status == 503 || status == 504)
-				if provider && !blocked && (status == 429 || retry5xx) && r.Context().Err() == nil && written.status == 0 && len(usage) == 0 && len(input.Exclude) < 2 && (len(cfg.Accounts) > 1 || candidateIndex+1 < len(candidates)) {
+				retryAuth := chat && status == 401
+				if provider && !blocked && (status == 429 || retryAuth || retry5xx) && r.Context().Err() == nil && written.status == 0 && len(usage) == 0 && len(input.Exclude) < deepRetryCap(len(cfg.Accounts), status == 429 || retryAuth) && (len(cfg.Accounts) > 1 || candidateIndex+1 < len(candidates)) {
 					input.Exclude = append(input.Exclude, a.UID)
 					last = lease
 					lease.Release(status)
@@ -1293,7 +1308,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		}
 		retry5xx := p.RetryTransient && out.safeRetry && chat && out.kind == "http_error" && (status == 500 || status == 502 || status == 503 || status == 504) && len(input.Exclude) == 0
 		retryPreEmit := chat && (status == 401 || out.kind == "dial_error" || out.kind == "header_timeout")
-		if (status == 429 || retry5xx || retryPreEmit) && r.Context().Err() == nil && written.status == 0 && len(usage) == 0 && len(input.Exclude) < 2 && (len(cfg.Accounts) > 1 || candidateIndex+1 < len(candidates)) {
+		if (status == 429 || retry5xx || retryPreEmit) && r.Context().Err() == nil && written.status == 0 && len(usage) == 0 && len(input.Exclude) < deepRetryCap(len(cfg.Accounts), status == 429 || retryPreEmit) && (len(cfg.Accounts) > 1 || candidateIndex+1 < len(candidates)) {
 			input.Exclude = append(input.Exclude, a.UID)
 			last = lease
 			lease.Release(status)

@@ -202,13 +202,15 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- 403 个套件：306 个 Python + 97 个 JS（`node` 须在 `PATH` 上）。
+- 405 个套件：307 个 Python + 98 个 JS（`node` 须在 `PATH` 上）。
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
 
 ### Unreleased
 
+- **修复 CodeArts 积分耗尽、凭证失效与 Go 换号重试上限（#243、#244、#245、#246）及每日积分换算小样本尖峰（#236）**：Go 补读 `error_msg` 并将 `TM.00001050` / 积分耗尽 `400` 与内嵌 SSE 错误映射为 `429` + 10 分钟账号冷却；Go `401/429`/首包前失败换号上限按 `clamp(账号数 - 1, 2, 8)` 动态计算；Python 识别 `refresh code has expired` / `invalid refresh token` 标 `needs_relogin`，`CREDIT_EXHAUSTED` 按 600s→3600s 指数退避、单请求最多探测 4 个耗尽号、全池冷却直返 `429` + `reset_at` 并补 `Retry-After`；前端 `#modelCreditTrend` 默认勾选「隐藏小样本尖峰」（表格保留并标记 `小样本`）。
+- **Fixes for CodeArts credit exhaustion, refresh expiry, Go retry cap (#243–#246) and credit-trend low-sample spikes (#236)**: Go reads `error_msg`, maps `TM.00001050`/credit-exhausted `400` and embedded SSE errors to `429` with a 10m account cooldown, and scales `401/429`/pre-emit retries to `clamp(accounts - 1, 2, 8)`; Python recognizes `refresh code has expired` / `invalid refresh token` for `needs_relogin`, applies exponential backoff (600s→3600s) with a 4-account per-request probe cap on `CREDIT_EXHAUSTED`, returns `429` with `reset_at` when all accounts are credit-cooled, and emits `Retry-After` on 429; `#modelCreditTrend` hides low-sample spike days from the chart by default while keeping them badged in the table.
 - 语音（TTS/ASR）所有账号都失败时，不再统一回一句无信息量的 `502 {"code":"audio_upstream_failed","message":"audio request failed on every account"}`。上游真实的拒绝原因（401、402/429、5xx、AudioError、传输层异常）此前在换号重试里被逐个丢弃，排查时几种完全不同的故障长得一模一样。现在 `wb_audio.exhausted_error(last)` 保留最后一次失败的 code / message / detail（状态码仍是 502，没有失败记录时回退原文案），传输层异常单列 `audio_transport_error`。
 - When every audio (TTS/ASR) account fails, the gateway no longer answers with the blank `502 {"code":"audio_upstream_failed","message":"audio request failed on every account"}`. The real upstream reasons (401, 402/429, 5xx, `AudioError`, transport errors) were dropped on each retry, making very different failures look identical in logs. `wb_audio.exhausted_error(last)` now keeps the last failure's code / message / detail (status stays 502, falling back to the old text when there is no recorded failure), and transport errors get their own `audio_transport_error` code.
 

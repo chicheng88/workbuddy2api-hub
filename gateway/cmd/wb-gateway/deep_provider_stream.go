@@ -26,11 +26,14 @@ func providerFailure(obj providerObject) int {
 			return 404
 		case "11140", float64(11140):
 			return 403
-		case "429", float64(429), "TM.00001041", "CREDIT_EXHAUSTED":
+		case "429", float64(429), "TM.00001041", "TM.00001050", "CREDIT_EXHAUSTED":
 			return 429
 		default:
 			raw := strings.TrimSpace(chatString(obj["error_msg"]) + " " + chatString(obj["message"]))
 			full := strings.TrimSpace(fmt.Sprint(obj[key]) + " " + raw)
+			if isCodeArtsCreditExhausted(fmt.Sprint(obj[key]), full) {
+				return 429
+			}
 			if isCodeArtsParamErrorMessage(raw) || isCloudWAFMessage(raw) || isCloudWAFMessage(full) {
 				return 400
 			}
@@ -82,6 +85,7 @@ type providerStream struct {
 	onContent            func()
 	done, finished, seen bool
 	blocked              bool
+	creditExhausted      bool
 	status               int
 }
 
@@ -136,6 +140,16 @@ func (p *providerStream) Read(dst []byte) (int, error) {
 				return 0, errContentBlocked
 			}
 			if status := providerFailure(obj); status != 0 {
+				if p.realm == "codearts" && status == 429 {
+					code := chatString(obj["error_code"])
+					if code == "" {
+						code = chatString(obj["code"])
+					}
+					msg := strings.TrimSpace(chatString(obj["error_msg"]) + " " + chatString(obj["message"]) + " " + chatString(obj["msg"]))
+					if isCodeArtsCreditExhausted(code, code+" "+msg) {
+						p.creditExhausted = true
+					}
+				}
 				p.status = status
 				return 0, errProviderReply
 			}

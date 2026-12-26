@@ -1745,7 +1745,9 @@ html[data-ui="next"] #pageAnalytics[data-next-analytics-active="credit-trend"] #
 #pageAnalytics #modelCreditTrend .phead{flex-wrap:wrap;gap:10px}
 #pageAnalytics .credit-trend-controls{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-left:auto}
 #pageAnalytics .credit-trend-controls label{display:flex;align-items:center;gap:6px;color:var(--dim)}
+#pageAnalytics .credit-trend-controls .credit-trend-toggle{font-size:12px;cursor:pointer;user-select:none}
 #pageAnalytics .credit-trend-controls select{max-width:min(240px,64vw)}
+#pageAnalytics .credit-trend-low-badge{display:inline-block;margin-left:6px;padding:1px 5px;font-size:10px;line-height:1.4;border-radius:4px;color:var(--dim);border:1px solid var(--line2);vertical-align:middle}
 #pageAnalytics canvas.credit-trend{width:100%;height:clamp(190px,26vw,280px);display:block}
 #pageAnalytics .credit-trend-table{overflow:auto;max-height:370px;margin-top:14px}
 #pageAnalytics .credit-trend-table th{position:sticky;top:0;z-index:1}
@@ -14101,6 +14103,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
     <div class="phead">
       <h2 id="modelCreditTrendTitle">每日积分换算</h2>
       <div class="credit-trend-controls">
+        <label class="credit-trend-toggle"><input type="checkbox" id="creditTrendHideSmall" checked><span>隐藏小样本尖峰</span></label>
         <label><span>模型</span><select id="creditTrendModel" disabled></select></label>
       </div>
     </div>
@@ -37933,9 +37936,14 @@ function buildHeatGrid(heat){
 /* ---------------- 每日积分换算 ---------------- */
 const creditTrendPanel = $('modelCreditTrend');
 const creditTrendModel = $('creditTrendModel');
+const creditTrendHideSmall = $('creditTrendHideSmall');
 let creditTrendRequest;
 let creditTrendResult;
 let creditTrendRows = [];
+
+function isLowSampleCreditPoint(point){
+  return !!(point && Number(point.samples || 0) < 10 && Number(point.tokens || 0) < 100000);
+}
 
 function formatTrendNumber(number){
   return number.toLocaleString(undefined, {maximumSignificantDigits: 6});
@@ -37951,8 +37959,20 @@ function drawCreditTrend(){
   canvas.height = height * dpr;
   const ctx = canvas.getContext('2d');
   ctx.scale(dpr, dpr);
-  const values = creditTrendRows.map(row => row.point?.credits_per_100m_tokens ?? null);
-  const max = Math.max(...values) * 1.05;
+  const hideSmall = !creditTrendHideSmall || creditTrendHideSmall.checked;
+  const points = creditTrendRows.map(row => row.point || null);
+  const lowFlags = points.map(point => isLowSampleCreditPoint(point));
+  const hasReliable = points.some((point, index) => point && !lowFlags[index]);
+  const values = points.map((point, index) => {
+    if(!point) return null;
+    if(hideSmall && hasReliable && lowFlags[index]) return null;
+    const v = Number(point.credits_per_100m_tokens);
+    return Number.isFinite(v) ? v : null;
+  });
+  const numericValues = values.filter(v => v !== null);
+  if(!numericValues.length) return;
+  const rawMax = Math.max(...numericValues);
+  const max = rawMax > 0 ? rawMax * 1.05 : 1;
   const dayMs = 86400000;
   const days = creditTrendRows.map(row => Date.parse(row.date + 'T00:00:00Z') / dayMs);
   const start = days[0], span = days[days.length - 1] - start;
@@ -37980,7 +38000,8 @@ function drawCreditTrend(){
     const label = new Date(day * dayMs).toISOString().slice(span > 366 ? 0 : 5, 10);
     ctx.fillText(label, x(day), height - 10);
   }
-  ctx.strokeStyle = ctx.fillStyle = seriesColor('--chart-line');
+  const lineColor = seriesColor(hasReliable ? '--chart-line' : '--dim');
+  ctx.strokeStyle = ctx.fillStyle = lineColor;
   ctx.lineWidth = 2;
   ctx.beginPath();
   values.forEach((value, index) => {
@@ -37994,6 +38015,7 @@ function drawCreditTrend(){
   ctx.stroke();
   values.forEach((value, index) => {
     if(value === null) return;
+    ctx.fillStyle = seriesColor(lowFlags[index] ? '--dim' : '--chart-line');
     ctx.beginPath();
     ctx.arc(x(days[index]), y(value), 3.5, 0, Math.PI * 2);
     ctx.fill();
@@ -38006,11 +38028,31 @@ function renderCreditTrend(){
   const points = new Map((selected?.points || []).map(point => [point.date, point]));
   creditTrendRows = selected ? creditTrendResult.dates.map(date => ({date, point:points.get(date)})) : [];
   $('creditTrendData').hidden = !selected;
-  $('creditTrendStatus').textContent = selected ? '' : '暂无扣分样本';
+  const lowCount = creditTrendRows.filter(row => isLowSampleCreditPoint(row.point)).length;
+  const hasReliable = creditTrendRows.some(row => row.point && !isLowSampleCreditPoint(row.point));
+  const hideSmall = !creditTrendHideSmall || creditTrendHideSmall.checked;
+  let statusText = '';
+  if(!selected){
+    statusText = '暂无扣分样本';
+  }else if(lowCount && hideSmall){
+    statusText = hasReliable
+      ? `已隐藏 ${lowCount} 天小样本数据（< 10 笔且 < 100K Token），以免拉偏纵轴；下方表格仍保留并标记。`
+      : `当前日期均为小样本（< 10 笔且 < 100K Token），曲线按灰色显示。`;
+  }else if(lowCount){
+    statusText = `已显示全部日期（含 ${lowCount} 天小样本）。`;
+  }
+  $('creditTrendStatus').textContent = statusText;
   const fragment = document.createDocumentFragment();
   for(const {date, point} of [...creditTrendRows].reverse()){
     const row = document.createElement('tr');
-    row.insertCell().textContent = date;
+    const dateCell = row.insertCell();
+    dateCell.textContent = date;
+    if(isLowSampleCreditPoint(point)){
+      const badge = document.createElement('span');
+      badge.className = 'credit-trend-low-badge';
+      badge.textContent = '小样本';
+      dateCell.appendChild(badge);
+    }
     const cells = point
       ? [formatTrendNumber(point.credits_per_100m_tokens), formatTrendNumber(point.credits),
          fullNum(point.tokens), fullNum(point.samples)]
@@ -38393,6 +38435,9 @@ syncAnalyticsRealmButtons();
 $('usageBoardRefresh').addEventListener('click', () => reloadUsageSelection(true));
 if(creditTrendPanel){
   creditTrendModel.addEventListener('change', renderCreditTrend);
+  if(creditTrendHideSmall){
+    creditTrendHideSmall.addEventListener('change', renderCreditTrend);
+  }
 }
 $('metricSeg').addEventListener('click', ev => {
   const btn = ev.target.closest('button'); if (!btn) return;

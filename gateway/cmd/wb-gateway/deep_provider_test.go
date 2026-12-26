@@ -515,3 +515,64 @@ func TestRaccoonNoDisableAndLevel4Mapping(t *testing.T) {
 		}
 	}
 }
+
+func TestDeepProviderCodeArtsCreditExhausted400AndStream(t *testing.T) {
+	code, msg := parseProviderError([]byte(`{"error_code":"TM.00001050","error_msg":"积分已耗尽"}`))
+	if code != "TM.00001050" || msg != "积分已耗尽" {
+		t.Fatalf("parseProviderError got (%q, %q)", code, msg)
+	}
+	if !isCodeArtsCreditExhausted(code, msg) {
+		t.Fatal("expected TM.00001050 to be recognized as credit exhausted")
+	}
+	if st := providerFailure(providerObject{"error_code": "TM.00001050", "error_msg": "积分已耗尽"}); st != 429 {
+		t.Fatalf("providerFailure got %d, want 429", st)
+	}
+	if st := providerFailure(providerObject{"error_code": "TM.00009999", "error_msg": "credits exhausted"}); st != 429 {
+		t.Fatalf("providerFailure default credit message got %d, want 429", st)
+	}
+
+	// HTTP 400 TM.00001050 -> mapped to 429 and cools down the account for ~10m.
+	g, a := providerFixture(t, "codearts", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, `{"error_code":"TM.00001050","error_msg":"积分已耗尽"}`)
+	})
+	g.deep = mediaEngine(t, mediaDB(t), "test")
+	w := httptest.NewRecorder()
+	body := providerInput(t, providerChatFixture)
+	body["stream"] = true
+	_, status, err := g.deepProvider(w, httptest.NewRequest("POST", "/", nil), a, "chat", body, "glm")
+	if err == nil || status != http.StatusTooManyRequests {
+		t.Fatalf("got status=%d err=%v, want 429", status, err)
+	}
+	if !strings.Contains(err.Error(), "积分已耗尽") {
+		t.Fatalf("expected error_msg preserved, got %v", err)
+	}
+	cfg := dispatch.Config{
+		Keys:     []dispatch.Key{{Enabled: true, Secret: "k", ID: "k"}},
+		Accounts: []dispatch.Account{a},
+	}
+	if _, _, acqErr := g.deep.pool.Acquire(context.Background(), cfg, dispatch.Input{Secret: "k", Model: "glm", Realm: "codearts"}, nil); acqErr == nil {
+		t.Fatal("expected account cooled down after HTTP 400 TM.00001050")
+	}
+
+	// Embedded SSE 200 error TM.00001050 -> mapped to 429 and cools down the account.
+	g2, a2 := providerFixture(t, "codearts", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		io.WriteString(w, "data: {\"error_code\":\"TM.00001050\",\"error_msg\":\"积分已耗尽\"}\n\n")
+	})
+	g2.deep = mediaEngine(t, mediaDB(t), "test")
+	w2 := httptest.NewRecorder()
+	body2 := providerInput(t, providerChatFixture)
+	body2["stream"] = true
+	_, status2, err2 := g2.deepProvider(w2, httptest.NewRequest("POST", "/", nil), a2, "chat", body2, "glm")
+	if err2 == nil || status2 != http.StatusTooManyRequests {
+		t.Fatalf("stream got status=%d err=%v, want 429", status2, err2)
+	}
+	cfg2 := dispatch.Config{
+		Keys:     []dispatch.Key{{Enabled: true, Secret: "k", ID: "k"}},
+		Accounts: []dispatch.Account{a2},
+	}
+	if _, _, acqErr := g2.deep.pool.Acquire(context.Background(), cfg2, dispatch.Input{Secret: "k", Model: "glm", Realm: "codearts"}, nil); acqErr == nil {
+		t.Fatal("expected account cooled down after embedded SSE TM.00001050")
+	}
+}
