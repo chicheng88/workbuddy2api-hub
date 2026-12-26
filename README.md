@@ -209,26 +209,8 @@ python -X utf8 tests/run_all.py
 
 ### Unreleased
 
-- CodeArts 的 `glm-5.3-flash` 已作为普通模型发布，但旧福利种子仍把它排除在 `provider-catalog.json` 的 `models` 之外，导致勾选后 Magpie 只拉到 3 个。现在按上游实际 `benefit` 标志分类同步到 Go 目录，并持久化与 `model_entries()` 一致的推理元数据（`glm-5.3-flash` 标记为不可关闭思考，其它已知模型保留支持的推理档位）。
-- `glm-5.3-flash` is now a regular CodeArts model, but the stale benefit seed kept it out of `provider-catalog.json` `models`, leaving Magpie with three of four selected models. Classification now follows the live `benefit` flag and persists reasoning metadata consistent with `model_entries()` (including always-thinking `glm-5.3-flash`).
-
-- Go 内核 `/v1/models` 现在以缓存 `product-config` 的 `agents[].models` 作为当前模型清单，不再混入硬编码历史模型或仅存在于 `models[]` 元数据中的已下架模型；外部客户端的模型发现同时遵循面板「模型清单」勾选。
-- The Go engine now builds `/v1/models` from the cached product-config `agents[].models` active list instead of merging the bundled legacy list or stale `models[]` metadata, and external model discovery follows the panel's model selection.
-
-- 修正 CodeArts 渠道 `glm-5.3-flash` 的视觉能力声明：此前 WorkBuddy 针对该模型的「纯文本」覆盖被不分渠道套用到 Go `/v1/models` 与面板徽章上，而实测 CodeArts 的 `glm-5.3-flash` 支持读图。现在该覆盖仅在 WorkBuddy 国内版和国际版生效，CodeArts 按真实目录返回 `supports_vision`。
-- Fix CodeArts `glm-5.3-flash` vision metadata: the WorkBuddy-specific text-only override no longer applies to CodeArts in Go `/v1/models` or the panel capability badge, matching the verified vision support of CodeArts `glm-5.3-flash`.
-
-- Go 内核下，CodeArts 账号的用量明细现在显示「平均速度」和「消耗积分」：平均速度按首个响应帧计时，消耗积分按账号累计 `package_credit_used` 的请求前后差值结算。仅对新增请求生效，历史行不回填。
-- With the Go engine, CodeArts usage rows now show average speed and consumed credits: speed is measured from the first response frame, and credits settle from the per-account cumulative `package_credit_used` delta around each request. Applies to new requests only; historical rows are unchanged.
-
-- 使用 Go 托管面板时，可设置 `WB_GO_DISABLE_ON_11140=1`。WorkBuddy 返回 HTTP 403 且错误码为 11140 时，网关会立即停止本次请求，停用该账号的模型调用和自动任务。重启后仍然生效，确认限制解除后可在面板手动启用。默认关闭，沿用 12 小时冷却。其他 403 不会触发停用。
-- With the Go-managed panel, set `WB_GO_DISABLE_ON_11140=1` to stop the current request and disable both dispatch and scheduled tasks when WorkBuddy returns HTTP 403 with code 11140. The account stays disabled across restarts until you re-enable it in the panel. The default remains a 12-hour cooldown. Other 403 responses do not disable accounts.
-
-- 上游明确吊销会话时，账号页会提示重新登录，即使本地令牌尚未到期。国内版选择 CLI 或将其加入自动切换时会显示相关风险提示。详见 [#199](https://github.com/niyouqianma/workbuddy2api-hub/issues/199)。
-- The dashboard now asks you to sign in again when the upstream explicitly revokes a session, even before local expiry. A notice appears when selecting CLI for a CN account or including it in automatic switching.
-
-- 新导航的外观菜单新增「黑白布局」，调整登录页、总览、账号工具栏和移动端排版。默认关闭，选择仅保存在当前浏览器。再次点击即可恢复原布局，切换时页面会重新加载。
-- The appearance menu in the new navigation now offers a **Monochrome layout** for sign-in, the overview, account tools and mobile screens. It is off by default and saved in this browser only. Toggle it again to restore the original layout. Switching reloads the page.
+- 「每日任务」重构为总控 / 国际版 / 国内版三卡布局，新增对称的「全部国际账号 (批量)」选择器、今日签到进度条与失败快捷跳转，明确「全局错峰」作用域；账号列表「快捷签到」更名为「快捷补签」并在「签到记录」弹窗内新增单条与批量失败重签；WorkBuddy 自动化任务 6 个按钮与工具栏快捷补签补齐串行逐号进度（一次性任务实时追加日志）。CodeArts / 小浣熊批量按钮进度列为后续待办。
+- Refactored Daily Tasks into three cards (master / Global / China) with a symmetric Global account picker, today's progress bar, clickable failed-count pill, and an explicit "Global stagger" label; renamed the accounts toolbar button from "快捷签到" to "快捷补签" and added single/batch failed retry inside the Check-in Log modal; added serial per-account progress to all 6 WorkBuddy automation buttons and toolbar quick retry (with live log streaming for one-time tasks). CodeArts / Raccoon batch progress remains queued for a follow-up.
 
 ## 六、致谢与免责声明
 
