@@ -209,6 +209,8 @@ python -X utf8 tests/run_all.py
 
 ### Unreleased
 
+- **修复 5xx 响应体非字节时的 `http_error_detail` 崩溃**：`urllib.error.HTTPError` 无 `fp` 时 `read()` 返回空串 `""` 而不是 `bytes`，`http_error_detail()` 无条件 `.decode()` 抛 `AttributeError`，把 502/503/504 的出口退避、500 的延迟刷新与模型级 5xx 判定整条打断（`_test_breaker_fairness.py` / `_test_egress_backoff.py` / `_test_pool_backoff.py` 因此各挂 1~2 例）。现在非 `bytes` 响应体按文本编码成 UTF-8 字节，`read_http_error()` 也做同样归一，并补两例回归。 / **Fix `http_error_detail` crash on non-bytes 5xx bodies**: when `urllib.error.HTTPError` has no `fp`, `read()` returns the empty string `""` rather than `bytes`, and the unconditional `.decode()` raised `AttributeError`, breaking the 502/503/504 egress backoff, the 500 delayed-refresh and the model-scoped 5xx checks (`_test_breaker_fairness.py` / `_test_egress_backoff.py` / `_test_pool_backoff.py` each failed 1-2 cases). Non-bytes bodies are now encoded to UTF-8 bytes and `read_http_error()` normalises the same way, with two regression cases added.
+
 - 补齐 5.13.x 真机出站 chat body 字段（`cache_retention` / `reasoning_summary` / `extra_vars`）与 `X-Auth-Method` / `X-Feature-Module`；Python + Go 新增流尾半截 `tool_call` JSON 校验；运行日志「错误与警告汇总」升级为按时间窗口与错误类型优先级聚合并支持已读/隐藏已读；「一次性 / 活动福利」新增纯接取/领奖的「补领清扫」（`POST /tasks/sweep`）与串行逐号进度。
 - Aligned 5.13.x outbound chat body extras (`cache_retention` / `reasoning_summary` / `extra_vars`) and `X-Auth-Method` / `X-Feature-Module`; added end-of-stream truncated `tool_call` JSON validation in Python + Go; upgraded the log error summary panel with time windows, error-code classification, and ack/hide-read state; added pure accept+claim task sweep (`POST /tasks/sweep`) with per-account progress.
 
