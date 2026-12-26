@@ -185,5 +185,43 @@ class IntlCheckinStatusSnapshotTests(unittest.TestCase):
             self.assertEqual(res["credits"]["checkin"], previous)
 
 
+class CheckinCreditRefreshTests(unittest.TestCase):
+    """签到成功后顺手刷新积分快照，面板的剩余积分才会跟着变。"""
+
+    def test_successful_checkin_refreshes_credits(self):
+        with tempfile.TemporaryDirectory(prefix="checkin-") as directory:
+            account = _account(directory)
+            calls = []
+            with mock.patch.object(wb_accounts, "http_json",
+                                   return_value={"code": 0, "msg": "success"}), \
+                    mock.patch.object(wb_accounts.Account, "fetch_credits",
+                                      lambda self: (calls.append(self.uid) or {"ok": True})):
+                result = account.checkin(trigger="manual")
+            self.assertTrue(result["ok"])
+            self.assertEqual(calls, ["checkinstate"])
+
+    def test_failed_checkin_does_not_refresh_credits(self):
+        with tempfile.TemporaryDirectory(prefix="checkin-") as directory:
+            account = _account(directory)
+            calls = []
+            with mock.patch.object(wb_accounts, "http_json",
+                                   return_value={"code": 11140, "msg": "blocked"}), \
+                    mock.patch.object(wb_accounts.Account, "fetch_credits",
+                                      lambda self: (calls.append(self.uid) or {"ok": True})):
+                result = account.checkin(trigger="manual")
+            self.assertFalse(result["ok"])
+            self.assertEqual(calls, [])
+
+    def test_credit_refresh_failure_does_not_fail_checkin(self):
+        with tempfile.TemporaryDirectory(prefix="checkin-") as directory:
+            account = _account(directory)
+            with mock.patch.object(wb_accounts, "http_json",
+                                   return_value={"code": 0, "msg": "success"}), \
+                    mock.patch.object(wb_accounts.Account, "fetch_credits",
+                                      side_effect=RuntimeError("billing down")):
+                result = account.checkin(trigger="manual")
+            self.assertTrue(result["ok"])
+
+
 if __name__ == "__main__":
     unittest.main()
