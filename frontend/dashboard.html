@@ -11646,10 +11646,15 @@ footer .log-path summary{cursor:pointer;color:var(--accent)}
 #safeView .safe-stats div{background:var(--panel2);padding:16px;border-radius:12px}
 #safeView b{font-size:24px;margin-top:6px}
 #logGroups{margin:10px 0;padding:10px 14px;border:1px solid var(--line);background:var(--panel);border-radius:10px;font-size:13px}
-#logGroups summary{cursor:pointer;font-weight:600}
+#logGroups summary{cursor:pointer;font-weight:600;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #logGroupCount{color:var(--warn);margin-left:6px}
-#logGroupList{display:flex;flex-wrap:wrap;gap:8px;max-height:160px;overflow:auto;margin-top:8px}
-#logGroupList button{font-size:12px;overflow-wrap:anywhere;max-width:100%;white-space:normal}
+#logGroupControls{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+#logGroupList{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto;margin-top:8px}
+.log-err-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);font-size:12px;flex-wrap:wrap}
+.log-err-row.is-ack{opacity:.55}
+.log-err-main{display:flex;align-items:center;gap:8px;min-width:0;flex:1;flex-wrap:wrap}
+.log-err-sample{color:var(--dim);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:420px}
+.log-err-actions{display:inline-flex;align-items:center;gap:6px;flex-shrink:0}
 @media(max-width:760px){
   :is(#pageOverview,#pageGateway) #liveStrip{width:100%;gap:5px 12px;padding:7px 12px}
   :is(#pageOverview,#pageGateway) #liveStrip .live-title{flex:1 1 100%}
@@ -13685,6 +13690,7 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
         <label class="tw-check-row tw-help-tight">
           <input type="checkbox" id="growthAutoClaim" checked onchange="saveGrowthAutoClaim(this.checked)"> 自动领取
         </label>
+        <button class="sec" id="btnSweepTasks" onclick="sweepGrowthTasks(this)" title="纯领奖清扫：只接取待接任务、只领取已达标未领奖励，不模拟任何行为事件">补领清扫</button>
         <button class="primary" id="btnRunTasks" onclick="runGrowthTasks(this)">一键完成一次性任务</button>
       </div>
     </div>
@@ -16246,7 +16252,21 @@ html[data-ui="next"] #pageSettings .next-settings-group.active .next-settings-gr
 
     <details id="logGroups">
       <summary><span>错误与警告汇总</span> <b id="logGroupCount">0</b></summary>
-      <small>按当前缓冲区的级别和模块分组，点击筛选</small>
+      <div id="logGroupControls">
+        <div style="display:inline-flex;gap:3px;background:var(--panel2);padding:2px;border-radius:7px;border:1px solid var(--line)">
+          <button type="button" class="range-btn" data-errwin="1h" onclick="setLogErrorWindow('1h')">近 1 小时</button>
+          <button type="button" class="range-btn active" data-errwin="today" onclick="setLogErrorWindow('today')">今日</button>
+          <button type="button" class="range-btn" data-errwin="all" onclick="setLogErrorWindow('all')">全部缓冲</button>
+        </div>
+        <div style="display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap">
+          <label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:var(--dim);cursor:pointer">
+            <input type="checkbox" id="logErrHideAck" onchange="toggleLogErrorHideAck(this.checked)"> 隐藏已读
+          </label>
+          <button type="button" class="sec mini" onclick="ackAllLogErrors()">全部标为已读</button>
+          <button type="button" class="sec mini" onclick="clearLogErrorAcks()">清空已读</button>
+        </div>
+      </div>
+      <small>按时间窗口与错误类型聚合（优先级：吊销/封禁/撞线/工具调用截断/限流/凭证失效/5xx），点「筛选」跳到下方日志</small>
       <div id="logGroupList"></div>
     </details>
     <!-- 筛选控制工具栏 -->
@@ -21432,6 +21452,75 @@ async function loadGrowthTasks(){
     applyTableSort('growthTable');
   }catch(e){
     console.error('loadGrowthTasks error:', e);
+  }
+}
+
+async function sweepGrowthTasks(btn, uidOverride){
+  const explicitUid = taskUidForRequest(uidOverride);
+  const logBox = document.getElementById("taskLogBox");
+  const oldText = btn ? btn.textContent : '补领清扫';
+  const targets = (!explicitUid) ? eligibleTaskAccounts('cn') : [];
+  if(targets.length > 1){
+    if(btn){ btn.disabled = true; btn.textContent = '清扫中 0/' + targets.length; }
+    if(logBox){
+      logBox.style.display = 'block';
+      logBox.innerHTML = '<div style="color:var(--accent)">[task_sweep] 开始纯领奖清扫（共 ' + targets.length + ' 个国内版账号）...</div>';
+    }
+    let totalAcc = 0, totalClaim = 0, totalCredit = 0, totalFail = 0;
+    try{
+      for(let i = 0; i < targets.length; i++){
+        const a = targets[i];
+        const nick = a.nickname || String(a.uid || '').slice(0, 8);
+        if(btn) btn.textContent = '清扫中 ' + (i + 1) + '/' + targets.length;
+        try{
+          const r = await postJSON('/tasks/sweep', {uid: a.uid});
+          totalAcc += Number(r && r.accepted) || 0;
+          totalClaim += Number(r && r.claimed) || 0;
+          totalCredit += Number(r && r.credit_added) || 0;
+          totalFail += Number(r && r.failed) || 0;
+          const logs = Array.isArray(r && r.logs) ? r.logs : [];
+          if(logBox && logs.length){
+            const head = '<div style="color:var(--accent);margin-top:4px">[' + (i + 1) + '/' + targets.length + '] ' + esc(nick) + '</div>';
+            logBox.innerHTML += head + logs.map(l => '<div>' + esc(l) + '</div>').join('');
+            logBox.scrollTop = logBox.scrollHeight;
+          }
+        }catch(e){
+          totalFail += 1;
+          if(logBox) logBox.innerHTML += '<div style="color:var(--warn)">[' + esc(nick) + '] 清扫出错: ' + esc(e.message) + '</div>';
+        }
+        if(i < targets.length - 1) await sleepMs(250);
+      }
+      await loadAccounts();
+      await loadGrowthTasks();
+      toast('补领清扫完成：接取 ' + totalAcc + ' 项，领取 ' + totalClaim + ' 项'
+            + (totalCredit ? (' (+' + totalCredit + ' 积分)') : '')
+            + (totalFail ? ('，失败 ' + totalFail) : ''),
+            totalFail ? 'warn' : 'ok');
+      return totalFail === 0;
+    }finally{
+      if(btn){ btn.disabled = false; btn.textContent = oldText; }
+    }
+  }
+  if(btn){ btn.disabled = true; btn.textContent = '清扫中...'; }
+  try{
+    const payload = explicitUid ? {uid: explicitUid} : {};
+    const r = await postJSON('/tasks/sweep', payload);
+    const logs = Array.isArray(r && r.logs) ? r.logs : [];
+    if(logBox && logs.length){
+      logBox.style.display = 'block';
+      logBox.innerHTML = logs.map(l => '<div>' + esc(l) + '</div>').join('');
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+    await loadAccounts();
+    await loadGrowthTasks();
+    const ok = r && r.ok !== false;
+    toast((r && r.msg) || (ok ? '补领清扫完成' : '补领清扫未完成'), ok ? 'ok' : 'warn');
+    return ok;
+  }catch(e){
+    toast('补领清扫失败: ' + ((e && e.message) || e), 'bad');
+    return false;
+  }finally{
+    if(btn){ btn.disabled = false; btn.textContent = oldText; }
   }
 }
 
@@ -42168,29 +42257,172 @@ function groupLogAlerts(entries){
     detail.scrollTop = 0;
   });
   detail.addEventListener('close', () => { if(!detail.hasAttribute('open')) fields.replaceChildren(); });
+  const LOG_ERR_ACK_KEY = 'wb.logErrors.ack';
+  const LOG_ERR_HIDE_KEY = 'wb.logErrors.hideAck';
+  let logErrWindow = 'today';
+  let logErrHideAck = false;
+  let logErrAckMap = {};
+  try {
+    logErrHideAck = localStorage.getItem(LOG_ERR_HIDE_KEY) === '1';
+    const rawAck = localStorage.getItem(LOG_ERR_ACK_KEY);
+    if(rawAck) logErrAckMap = JSON.parse(rawAck) || {};
+  } catch(e) {}
+  const hideAckEl = el('logErrHideAck');
+  if(hideAckEl) hideAckEl.checked = logErrHideAck;
+
+  const saveLogErrAcks = () => {
+    try { localStorage.setItem(LOG_ERR_ACK_KEY, JSON.stringify(logErrAckMap)); } catch(e) {}
+  };
+  const classifyLogError = entry => {
+    const msg = String((entry && (entry.msg || entry.message)) || '');
+    const low = msg.toLowerCase();
+    if(/12153|refresh token revoked|externalrevocation|吊销/.test(low)) return {cat: '12153 / 会话吊销', prio: 1, kw: '12153'};
+    if(/11140|账号封禁|account restricted/.test(low)) return {cat: '11140 / 账号封禁', prio: 2, kw: '11140'};
+    if(/6004|frequency limit|额度撞线|撞线/.test(low)) return {cat: '6004 / 额度撞线', prio: 3, kw: '6004'};
+    if(/工具调用被剪断|truncated_tool_call|参数 json 不完整/.test(low)) return {cat: '工具调用被剪断', prio: 4, kw: '工具调用被剪断'};
+    if(/\b429\b|rate.?limit|限流|冷却/.test(low)) return {cat: '429 / 上游限流', prio: 5, kw: '429'};
+    if(/\b401\b|invalid_grant|token expired|凭证失效/.test(low)) return {cat: '401 / 凭证失效', prio: 6, kw: '401'};
+    if(/\b50[0-4]\b|timeout|aborted|stream aborted|超时/.test(low)) return {cat: '5xx / 上游异常', prio: 7, kw: ''};
+    return {cat: (entry && entry.tag) || '未分类', prio: 9, kw: ''};
+  };
+  const entryTsMs = entry => {
+    const raw = entry && (entry.ts || entry.time || entry.timestamp);
+    if(typeof raw === 'number' && Number.isFinite(raw)) return raw > 1e12 ? raw : raw * 1000;
+    const s = String(raw || '').trim();
+    if(!s) return 0;
+    if(/^\d{2}:\d{2}:\d{2}/.test(s)){
+      const d = new Date();
+      const parts = s.slice(0, 8).split(':').map(Number);
+      d.setHours(parts[0] || 0, parts[1] || 0, parts[2] || 0, 0);
+      return d.getTime();
+    }
+    const t = Date.parse(s.replace(' ', 'T'));
+    return Number.isFinite(t) ? t : 0;
+  };
+  const summarizeLogErrors = entries => {
+    const now = Date.now();
+    const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+    const cutoff = logErrWindow === '1h' ? (now - 3600 * 1000)
+                 : logErrWindow === 'today' ? todayStart.getTime() : 0;
+    const map = new Map();
+    for(const e of (entries || [])){
+      const lvl = String((e && e.level) || '').toUpperCase();
+      if(lvl !== 'WARN' && lvl !== 'ERROR') continue;
+      const ts = entryTsMs(e);
+      if(cutoff > 0 && ts > 0 && ts < cutoff) continue;
+      const tag = String((e && e.tag) || '');
+      const cls = classifyLogError(e);
+      const sig = lvl + '|' + tag + '|' + cls.cat;
+      let g = map.get(sig);
+      if(!g){
+        g = {sig, level: lvl, tag, cat: cls.cat, prio: cls.prio, kw: cls.kw, count: 0, lastTs: 0, lastTime: '', sample: ''};
+        map.set(sig, g);
+      }
+      g.count += 1;
+      const msg = String((e && (e.msg || e.message)) || '');
+      const timeLabel = String((e && (e.time || e.ts || e.timestamp)) || '');
+      if(ts >= g.lastTs){
+        g.lastTs = ts;
+        g.lastTime = timeLabel;
+        if(msg) g.sample = msg;
+      } else if(!g.sample && msg){
+        g.sample = msg;
+      }
+    }
+    return Array.from(map.values()).map(g => ({
+      ...g,
+      acked: Boolean(logErrAckMap[g.sig] && g.lastTs > 0 && logErrAckMap[g.sig] >= g.lastTs),
+    })).sort((a, b) => (a.acked - b.acked) || (a.prio - b.prio) || (b.count - a.count));
+  };
+  window.setLogErrorWindow = (win) => {
+    logErrWindow = win || 'today';
+    document.querySelectorAll('#logGroupControls [data-errwin]').forEach(btn => {
+      btn.classList.toggle('active', btn.dataset.errwin === logErrWindow);
+    });
+    if(window.renderLogGroups) window.renderLogGroups();
+  };
+  window.toggleLogErrorHideAck = (checked) => {
+    logErrHideAck = !!checked;
+    try { localStorage.setItem(LOG_ERR_HIDE_KEY, logErrHideAck ? '1' : '0'); } catch(e) {}
+    if(window.renderLogGroups) window.renderLogGroups();
+  };
+  window.ackAllLogErrors = () => {
+    const items = summarizeLogErrors(logEntries);
+    items.forEach(g => { if(g.lastTs > 0) logErrAckMap[g.sig] = g.lastTs; else logErrAckMap[g.sig] = Date.now(); });
+    saveLogErrAcks();
+    if(window.renderLogGroups) window.renderLogGroups();
+  };
+  window.clearLogErrorAcks = () => {
+    logErrAckMap = {};
+    saveLogErrAcks();
+    if(window.renderLogGroups) window.renderLogGroups();
+  };
+  window.classifyLogError = classifyLogError;
+
   const groups = el('logGroups');
   window.renderLogGroups = () => {
-    const counts = groupLogAlerts(logEntries);
-    el('logGroupCount').textContent = fmt(counts.reduce((sum,g) => sum+g.count,0));
+    const items = summarizeLogErrors(logEntries);
+    const unreadTotal = items.filter(g => !g.acked).reduce((sum, g) => sum + g.count, 0);
+    const allTotal = items.reduce((sum, g) => sum + g.count, 0);
+    el('logGroupCount').textContent = unreadTotal < allTotal
+      ? (fmt(unreadTotal) + ' 未读 / ' + fmt(allTotal)) : fmt(allTotal);
     if(!groups.hasAttribute('open')) return;
     const list = el('logGroupList');
-    const signature = JSON.stringify(counts);
+    const visible = logErrHideAck ? items.filter(g => !g.acked) : items;
+    const signature = JSON.stringify([logErrWindow, logErrHideAck, visible]);
     if(signature === list.dataset.signature) return;
     list.dataset.signature = signature;
     list.replaceChildren();
-    if(!counts.length) list.innerHTML = '<span>暂无记录</span>';
-    for(const entry of counts){
-      const b = document.createElement('button');
-      b.className = 'sec mini';
-      b.textContent = entry.level+' · '+(entry.tag || '—')+' × '+fmt(entry.count);
-      b.onclick = () => {
+    if(!visible.length){
+      list.innerHTML = '<span style="color:var(--dim);font-size:12px">暂无未处理的错误或警告</span>';
+      return;
+    }
+    for(const g of visible){
+      const row = document.createElement('div');
+      row.className = 'log-err-row' + (g.acked ? ' is-ack' : '');
+      const main = document.createElement('div');
+      main.className = 'log-err-main';
+      const badge = document.createElement('span');
+      badge.className = 'badge mini ' + (g.level === 'ERROR' ? 'bad' : 'warn');
+      badge.textContent = g.level;
+      const title = document.createElement('b');
+      title.textContent = g.cat + ' × ' + fmt(g.count);
+      const tagEl = document.createElement('span');
+      tagEl.className = 'badge mini';
+      tagEl.textContent = g.tag || 'system';
+      const sample = document.createElement('span');
+      sample.className = 'log-err-sample';
+      sample.textContent = (g.lastTime ? (g.lastTime.slice(-8) + ' · ') : '') + (g.sample || '').slice(0, 120);
+      sample.title = g.sample || '';
+      main.append(badge, title, tagEl, sample);
+
+      const actions = document.createElement('div');
+      actions.className = 'log-err-actions';
+      const fBtn = document.createElement('button');
+      fBtn.type = 'button';
+      fBtn.className = 'sec mini';
+      fBtn.textContent = '筛选';
+      fBtn.onclick = () => {
         clearTimeout(logSearchDebounce);
-        el('logSearchInput').value = '';
-        logSearchText = '';
-        logFilterTag = entry.tag;
-        setLogFilterLevel(entry.level);
+        const searchVal = g.kw || '';
+        el('logSearchInput').value = searchVal;
+        logSearchText = searchVal;
+        logFilterTag = g.tag;
+        setLogFilterLevel(g.level);
       };
-      list.append(b);
+      const aBtn = document.createElement('button');
+      aBtn.type = 'button';
+      aBtn.className = 'sec mini';
+      aBtn.textContent = g.acked ? '已读' : '标为已读';
+      aBtn.disabled = g.acked;
+      aBtn.onclick = () => {
+        logErrAckMap[g.sig] = g.lastTs > 0 ? g.lastTs : Date.now();
+        saveLogErrAcks();
+        if(window.renderLogGroups) window.renderLogGroups();
+      };
+      actions.append(fBtn, aBtn);
+      row.append(main, actions);
+      list.append(row);
     }
   };
   groups.addEventListener('toggle', window.renderLogGroups);

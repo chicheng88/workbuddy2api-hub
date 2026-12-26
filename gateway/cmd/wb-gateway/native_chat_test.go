@@ -657,3 +657,24 @@ func TestDeepRequestAbortFinishSettlesWithoutBlocking(t *testing.T) {
 		})
 	}
 }
+
+func TestStreamToolCallTracker(t *testing.T) {
+	var okTracker streamToolCallTracker
+	okTracker.observe(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{
+		"tool_calls": []any{map[string]any{"index": float64(0), "function": map[string]any{"name": "read", "arguments": `{"p":`}}},
+	}}}})
+	okTracker.observe(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{
+		"tool_calls": []any{map[string]any{"index": float64(0), "function": map[string]any{"arguments": `"a"}`}}},
+	}}}})
+	if bad, name := okTracker.truncated(); bad {
+		t.Fatalf("expected valid tool call, got truncated=%s", name)
+	}
+
+	var badTracker streamToolCallTracker
+	badTracker.observe(map[string]any{"choices": []any{map[string]any{"delta": map[string]any{
+		"tool_calls": []any{map[string]any{"index": float64(0), "function": map[string]any{"name": "write", "arguments": `{"p":"a`}}},
+	}}}})
+	if bad, name := badTracker.truncated(); !bad || name != "write" {
+		t.Fatalf("expected truncated write tool call, got bad=%v name=%q", bad, name)
+	}
+}

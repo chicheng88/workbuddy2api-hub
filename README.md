@@ -202,12 +202,15 @@ export PYTHONPATH=backend   # PowerShell: $env:PYTHONPATH = "backend"
 python -X utf8 tests/run_all.py
 ```
 
-- 402 个套件：305 个 Python + 97 个 JS（`node` 须在 `PATH` 上）。
+- 403 个套件：306 个 Python + 97 个 JS（`node` 须在 `PATH` 上）。
 - 完整版本更新历史请参阅 [**docs/CHANGELOG.md**](https://github.com/niyouqianma/workbuddy2api-hub/blob/main/docs/CHANGELOG.md)。
 
 ---
 
 ### Unreleased
+
+- 补齐 5.13.x 真机出站 chat body 字段（`cache_retention` / `reasoning_summary` / `extra_vars`）与 `X-Auth-Method` / `X-Feature-Module`；Python + Go 新增流尾半截 `tool_call` JSON 校验；运行日志「错误与警告汇总」升级为按时间窗口与错误类型优先级聚合并支持已读/隐藏已读；「一次性 / 活动福利」新增纯接取/领奖的「补领清扫」（`POST /tasks/sweep`）与串行逐号进度。
+- Aligned 5.13.x outbound chat body extras (`cache_retention` / `reasoning_summary` / `extra_vars`) and `X-Auth-Method` / `X-Feature-Module`; added end-of-stream truncated `tool_call` JSON validation in Python + Go; upgraded the log error summary panel with time windows, error-code classification, and ack/hide-read state; added pure accept+claim task sweep (`POST /tasks/sweep`) with per-account progress.
 
 - 「每日任务」重构为总控 / 国际版 / 国内版三卡布局，新增对称的「全部国际账号 (批量)」选择器、今日签到进度条与失败快捷跳转，明确「全局错峰」作用域；账号列表「快捷签到」更名为「快捷补签」并在「签到记录」弹窗内新增单条与批量失败重签；WorkBuddy 自动化任务 6 个按钮与工具栏快捷补签补齐串行逐号进度（一次性任务实时追加日志）。CodeArts / 小浣熊批量按钮进度列为后续待办。
 - Refactored Daily Tasks into three cards (master / Global / China) with a symmetric Global account picker, today's progress bar, clickable failed-count pill, and an explicit "Global stagger" label; renamed the accounts toolbar button from "快捷签到" to "快捷补签" and added single/batch failed retry inside the Check-in Log modal; added serial per-account progress to all 6 WorkBuddy automation buttons and toolbar quick retry (with live log streaming for one-time tasks). CodeArts / Raccoon batch progress remains queued for a follow-up.

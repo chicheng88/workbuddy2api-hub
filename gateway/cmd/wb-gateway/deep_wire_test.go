@@ -105,6 +105,22 @@ func TestDeepWire(t *testing.T) {
 				t.Fatalf("desktop_compat expected cache_retention=long, got %v", obj["cache_retention"])
 			}
 		}
+		if profile == "" || profile == "cli" || profile == "desktop_compat" {
+			if obj["cache_retention"] != "long" {
+				t.Fatalf("%s expected cache_retention=long, got %v", profile, obj["cache_retention"])
+			}
+			ev := chatMap(obj["extra_vars"])
+			if ev == nil || ev["initiator"] != "user" || ev["interactionType"] != "chat" {
+				t.Fatalf("%s missing extra_vars: %v", profile, obj["extra_vars"])
+			}
+			var hm map[string]any
+			if err := json.Unmarshal([]byte(chatString(ev["harnessMetadata"])), &hm); err != nil {
+				t.Fatalf("%s bad harnessMetadata JSON: %v", profile, err)
+			}
+			if hm["schemaVersion"] != float64(1) || hm["contextWindowId"] == "" {
+				t.Fatalf("%s bad harnessMetadata fields: %v", profile, hm)
+			}
+		}
 	}
 }
 

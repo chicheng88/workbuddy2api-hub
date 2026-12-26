@@ -900,6 +900,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 	// Local admission failures must not change the shared account health.
 	attempted := false
 	upstreamBadRequest := false
+	truncatedToolCall := ""
 	paramInvalidRetried := false
 	trialActivatedUIDs := map[string]bool{}
 	var localMediaMessage string
@@ -1261,6 +1262,11 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			}
 		}
 		if out.kind == "" {
+			if out.TruncatedToolCall != "" {
+				truncatedToolCall = out.TruncatedToolCall
+				outcome = "upstream_aborted"
+				log.Printf("WARN: 工具调用被剪断（参数 JSON 不完整: %s, model=%s）", truncatedToolCall, model)
+			}
 			break
 		}
 		// End this request on 11140. Only the managed panel can persist
@@ -1357,7 +1363,11 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		}
 	}
 	failureMessage := "upstream request failed"
-	if outcome == "upstream_aborted" && !hasTokenUsage(usage) {
+	if truncatedToolCall != "" && outcome == "upstream_aborted" {
+		failureMessage = "工具调用被剪断（参数 JSON 不完整: " + truncatedToolCall + "）"
+		row["truncated_tool_call"] = true
+		row["message"] = failureMessage
+	} else if outcome == "upstream_aborted" && !hasTokenUsage(usage) {
 		failureMessage = "upstream interrupted; usage pending review"
 		row["review_required"] = true
 		row["message"] = failureMessage
