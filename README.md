@@ -209,6 +209,9 @@ python -X utf8 tests/run_all.py
 
 ### Unreleased
 
+- 手机端 ≤400px 视口（iPhone SE/mini 一档）下，账号工具栏里「扫描桌面客户端 / 签到记录 / 导入 / 导出」一排需要 289px，而 360px 视口里工具栏只有 284px，导出按钮被挤到第二行单独占一排；「刷新积分 / 刷新凭证 / 测试 / 批量操作」同理。现在 ≤400px 把分组内按钮内边距收到 `0 9px`、分组间距 3px、分组内边距 2px，两排各 4 个按钮都能放下，高度仍是 36px，触控尺寸与字号不变。
+- On phones ≤400px wide (iPhone SE/mini class), the account toolbar row 「扫描桌面客户端 / 签到记录 / 导入 / 导出」 needs 289px while the toolbar is only 284px at 360px viewport, so the export button wraps onto its own line; the same happens to 「刷新积分 / 刷新凭证 / 测试 / 批量操作」. At ≤400px, grouped button padding is now reduced to `0 9px` with 3px group gap and 2px group padding, fitting four buttons per row at the same 36px height, touch size and font size.
+
 - **积分明细弹窗每次打开滚回顶部**：`openCreditsDetail()` 打开时把 `.modal-bd` 的 `scrollTop` 归零。积分包按到期时间排序、签到与免费包排在最前，上一次看明细滚到中间后重新打开会停在旧位置，看起来像签到积分没到账。 / **Reset the credit-detail modal scroll on open**: `openCreditsDetail()` now sets `.modal-bd`'s `scrollTop` back to 0, so reopening after scrolling no longer lands mid-table with the check-in and free-plan packages scrolled out of view.
 
 - **国际版积分快照补写签到状态**：`_fetch_credits_cn_detailed()` 的 `checkin-activity-status` 查询抽成 `_fetch_checkin_status()`，国际版积分刷新（`_fetch_credits_fallback()`）也抓这份状态写入 `credits.checkin`，面板积分明细里的「每日签到 / 连续天数 / 签到奖励」在国际版账号上不再空着；查询失败或空载荷保留上一份快照，不写空值。 / **Record check-in status in the intl credit snapshot**: the `checkin-activity-status` query in `_fetch_credits_cn_detailed()` moves into `_fetch_checkin_status()`, and the intl credit refresh (`_fetch_credits_fallback()`) now fetches the same status into `credits.checkin`, so the panel's daily check-in / streak / reward rows are populated for intl accounts; a failed query or empty payload keeps the previous snapshot instead of writing blanks.
