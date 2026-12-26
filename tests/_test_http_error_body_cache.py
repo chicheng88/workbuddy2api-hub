@@ -47,6 +47,8 @@ class HttpErrorBodyTest(unittest.TestCase):
         class TextBody(object):
             def read(self, limit=None):
                 return '{"code":99999,"msg":"boom"}'
+            def close(self):
+                pass
         error = urllib.error.HTTPError('http://example.invalid', 500,
                                        'error', {}, TextBody())
         self.assertIn('99999', proxy.http_error_detail(error))
