@@ -26535,6 +26535,10 @@ async function openCreditsDetail(uid, forceRefresh = false){
 
   const m = document.getElementById("creditsDetailModal");
   if(m) m.classList.add("show");
+  // 每次打开都把弹窗内容滚回顶部：积分包按到期时间排序，签到/免费包在最前，
+  // 上一次看明细滚到中间后不重置的话，重新打开会停在旧位置，看起来像"签到积分没发"。
+  const modalBody = m && m.querySelector(".modal-bd");
+  if(modalBody) modalBody.scrollTop = 0;
 
   const errEl = document.getElementById("creditsModalError");
   if(errEl) errEl.style.display = "none";
