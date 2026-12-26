@@ -15,7 +15,7 @@
 > **风险提示**：2026-10-23 起上游显著收紧非官方客户端拦截；本项目仅供协议学习与个人自用，请优先使用官方客户端，勿用主账号、勿共享或转售，使用导致的限流、风控或封禁由使用者自行承担。
 
 <p align="center">
-  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.8-2496ED?style=flat-square" alt="Version 2.8.8"></a>
+  <a href="https://github.com/niyouqianma/workbuddy2api-hub/releases"><img src="https://img.shields.io/badge/Release-v2.8.9-2496ED?style=flat-square" alt="Version 2.8.9"></a>
   <img src="https://img.shields.io/badge/Python-3.9+-blue.svg?style=flat-square" alt="Python">
   <img src="https://img.shields.io/badge/API-OpenAI_Compatible-412991?style=flat-square" alt="OpenAI API">
   <img src="https://img.shields.io/badge/Dual_Engine-Python_&_Go-0DBD8B?style=flat-square" alt="Dual Engine">
@@ -207,7 +207,7 @@ python -X utf8 tests/run_all.py
 
 ---
 
-### Unreleased
+### v2.8.9
 
 - **代码审计全面修复（14 项 P1 + 8 项 P2）**：移除两端将并发限制 `TM.00001041` 误判为积分耗尽的逻辑；Go `providerStream.next()` 放行 `event: error` 并检查嵌套 `error` 对象；双端 `streamToolCallTracker` / `StreamToolCallValidator` 正确合并无 `index` 续片且 Go 端不再吞掉 `[DONE]`、补齐 `review_required` 与 `providerTruncated` 透传；Go 修复 `401` 跨出口回退与重试残留 `providerErr`；双端关闭思考时不注入 `reasoning_summary: "auto"`；Python 修复 `open_chat` `allowed_accounts` 过滤与 `keepalive` 清空 `last_error`、`credit_exhausted_streak` 重置、Anthropic `/v1/messages` `429` 补 `reset_at` / `Retry-After`、音频 `<3` 号池保留真实上游错误、`_fetch_credits_fallback` 保留旧签到快照时间戳并刷新续期后 `headers`、`sweep_growth_tasks` 跳过 `auto` 任务接取并先领取已达标项；前端对齐 `stats_tz_beijing`、排除已确认吊销账号、修复 `openActivityHistoryFailed(realm)`、跨按钮互斥与重签失败计数刷新、`#logGroups` 按分类筛选与北京时间/单调标记已读、`renderGrowthAccounts` 跳过国际版下拉、`sweepGrowthTasks` 计入无 `failed` 的失败及 PR `#251` 手机端 CSS 优先级。
 - **Post-v2.8.8 audit fixes (14 P1 + 8 P2)**: Stopped treating transient concurrency limit `TM.00001041` as credit exhaustion in Go and Python; let Go `providerStream.next()` classify SSE `event: error` and nested `error` objects; merged index-less tool call continuations on both engines and preserved `[DONE]` + `review_required` + `providerTruncated` in Go; fixed Go `401` cross-realm failover and stale `providerErr` reuse; stopped injecting `reasoning_summary: "auto"` when reasoning is disabled; scoped Python `open_chat` fast-429 to `allowed_accounts`, kept `last_error` during active cooldown, reset `credit_exhausted_streak` on enable/clear/relogin/non-credit error, added `reset_at`+`Retry-After` on Anthropic CodeArts 429, preserved last upstream error on `<3`-account audio pools, preserved stale `prev_checkin` timestamp and refreshed post-recovery headers in credit fallback, and fixed `auto` task handling in `sweep_growth_tasks`; fixed frontend `stats_tz_beijing` check-in/log TZ parity, confirmed-revocation exclusions, realm-filtered failed checkin modal, retry count/concurrency locks, `#logGroups` category filtering and monotonic acks, intl picker isolation, `sweepGrowthTasks` `ok:false` accounting, and PR #251 mobile CSS specificity.
