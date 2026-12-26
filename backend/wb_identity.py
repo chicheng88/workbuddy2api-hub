@@ -729,15 +729,23 @@ def _context_window_id(seed):
 def _reasoning_requested(body):
     if not isinstance(body, dict):
         return False
+    th = body.get("thinking")
+    if isinstance(th, dict):
+        th_type = str(th.get("type") or "").strip().lower()
+        if th_type == "disabled":
+            return False
+        if th_type == "enabled":
+            return True
+    disabled = ("", "none", "off", "disabled", "disable")
     for key in ("reasoning_effort", "reasoningEffort"):
-        if isinstance(body.get(key), str):
+        val = body.get(key)
+        if isinstance(val, str) and val.strip().lower() not in disabled:
             return True
     r = body.get("reasoning")
-    if isinstance(r, dict) and isinstance(r.get("effort"), str):
-        return True
-    th = body.get("thinking")
-    if isinstance(th, dict) and str(th.get("type") or "").strip().lower() == "enabled":
-        return True
+    if isinstance(r, dict):
+        eff = r.get("effort")
+        if isinstance(eff, str) and eff.strip().lower() not in disabled:
+            return True
     return False
 
 

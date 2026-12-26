@@ -152,6 +152,37 @@ class TaskSweepTests(unittest.TestCase):
             r_batch = wb_management_tasks.tasks_sweep(app, {})
             self.assertEqual(r_batch["credit_added"], 25)
 
+    def test_sweep_skips_accept_for_auto_tasks_and_claims_completed_auto(self):
+        acc = self._acct("sweep-auto")
+        tasks = [
+            {"task_code": "auto_todo", "task_type": "auto", "status": "not_accepted", "current": 0, "target": 1},
+            {"task_code": "auto_done", "task_type": "auto", "status": "not_accepted", "current": 1, "target": 1},
+        ]
+        with mock.patch.object(wb_tasks, "fetch_growth_tasks", side_effect=[tasks, []]), \
+             mock.patch.object(wb_tasks, "accept_tasks") as m_accept, \
+             mock.patch.object(wb_tasks, "claim_task", return_value={"ok": True, "credit": 30}) as m_claim:
+            res = wb_tasks.sweep_growth_tasks(acc, gap=0)
+        self.assertTrue(res["ok"])
+        m_accept.assert_not_called()
+        m_claim.assert_called_once_with(acc, "auto_done", mp=False)
+
+    def test_stream_validator_merges_indexless_continuations(self):
+        v = wb_classic_sse.StreamToolCallValidator()
+        v.observe_chunk({"choices": [{"delta": {"tool_calls": [
+            {"id": "call_1", "function": {"name": "read", "arguments": '{"a":'}}
+        ]}}]})
+        v.observe_chunk({"choices": [{"delta": {"tool_calls": [
+            {"function": {"arguments": "1}"}}
+        ]}}]})
+        self.assertIsNone(v.truncated_call())
+
+    def test_reasoning_requested_skips_disabled_values(self):
+        self.assertFalse(wb_identity._reasoning_requested({"reasoning_effort": "none"}))
+        self.assertFalse(wb_identity._reasoning_requested({"reasoning_effort": ""}))
+        self.assertFalse(wb_identity._reasoning_requested({"reasoning_effort": "off"}))
+        self.assertFalse(wb_identity._reasoning_requested({"thinking": {"type": "disabled"}, "reasoning_effort": "high"}))
+        self.assertTrue(wb_identity._reasoning_requested({"reasoning_effort": "medium"}))
+
 
 if __name__ == "__main__":
     unittest.main()

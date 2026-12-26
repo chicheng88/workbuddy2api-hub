@@ -848,7 +848,10 @@ def checkin_today_of(account):
     snapshot = credits.get("checkin") if isinstance(credits, dict) else None
     snapshot_at = ""
     if isinstance(credits, dict):
-        snapshot_at = str(credits.get("updated_iso") or "")
+        if isinstance(snapshot, dict) and snapshot.get("updated_iso"):
+            snapshot_at = str(snapshot.get("updated_iso") or "")
+        else:
+            snapshot_at = str(credits.get("updated_iso") or "")
         if not snapshot_at:
             try:
                 snapshot_at = wb_time.strftime(

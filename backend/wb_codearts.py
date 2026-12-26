@@ -750,7 +750,8 @@ class CodeArtsAccount(object):
         if not self.manual_disabled:
             self.disabled = False
             self.disabled_reason = ""
-            self.last_error = ""
+            if self.cool_until <= time.time():
+                self.last_error = ""
 
     # ---- 状态快照 ----
     def view(self):
@@ -1084,6 +1085,7 @@ class CodeArtsPool(object):
                     existing.last_error = ""
                     existing.err_count = 0
                     existing.cool_until = 0
+                    existing.credit_exhausted_streak = 0
                 existing.models_fetched_at = 0
     
             # Phase 3: brief pool._lock to ensure existing is still in the slot.
@@ -1117,6 +1119,7 @@ class CodeArtsPool(object):
         acct.last_error = ""
         acct.err_count = 0
         acct.cool_until = 0
+        acct.credit_exhausted_streak = 0
         self.save_state()
         return True
 
@@ -1137,6 +1140,7 @@ class CodeArtsPool(object):
             return False
         acct.cool_until = 0
         acct.err_count = 0
+        acct.credit_exhausted_streak = 0
         self.save_state()
         return True
 
@@ -1274,8 +1278,10 @@ class CodeArtsPool(object):
         self.save_state()
 
     def note_error(self, acct, message, soft=False, terminal=False,
-                   cooldown=None):
+                   cooldown=None, credit_exhausted=False):
         acct.last_error = str(message or "")[:200]
+        if not credit_exhausted:
+            acct.credit_exhausted_streak = 0
         if terminal:
             acct.disabled = True
             acct.disabled_reason = acct.last_error
@@ -2763,7 +2769,6 @@ def _is_credit_exhausted_message(message):
     """
     text = str(message or "").lower()
     return ("tm.00001050" in text
-            or "tm.00001041" in text
             or "credit_exhausted" in text
             or "积分已耗尽" in text
             or "积分不足" in text
@@ -3380,7 +3385,7 @@ def open_chat(config, body, session_key=None, allowed_accounts=None):
                 acct.credit_exhausted_streak = streak
                 cap = max(base, 3600.0)
                 cooldown = min(cap, base * (2 ** (streak - 1))) if base > 0 else 0.0
-                pool.note_error(acct, str(exc), soft=True, cooldown=cooldown)
+                pool.note_error(acct, str(exc), soft=True, cooldown=cooldown, credit_exhausted=True)
                 pool.release(acct)
                 exclude.add(acct.uid)
                 credit_exhausted_hits += 1
@@ -3430,24 +3435,29 @@ def open_chat(config, body, session_key=None, allowed_accounts=None):
     credit_cooled_until = []
     other_cooled = False
     now = time.time()
-    for acct in list(pool.accounts):
+    with pool._lock:
+        snapshot = list(pool.accounts)
+    for acct in snapshot:
+        if allowed_accounts is not None and acct.uid not in allowed_accounts:
+            continue
         if acct.disabled:
             reasons.append("%s 已停用（手动）：%s"
                            % (acct.nickname, acct.disabled_reason or "手动停用"))
         elif acct.needs_relogin:
             reasons.append("%s 需重新登录：%s"
                            % (acct.nickname, acct.last_error or "refresh_token 已失效"))
-        elif acct.cool_until > now:
-            if _is_credit_exhausted_message(acct.last_error):
-                credit_cooled_until.append(acct.cool_until)
-            else:
-                other_cooled = True
-            reasons.append("%s 冷却中：%s" % (acct.nickname, acct.last_error or "稍后重试"))
         elif not acct.model_usable(model):
             # 账号是健康的，只是这个号没这个模型。单独说清楚，别和「账号全废了」
             # 混成一句话——客户端据此决定是换模型还是换配置。
             reasons.append("%s 无此模型权限：%s"
                            % (acct.nickname, acct.model_unusable_reason(model) or "该模型不可用"))
+        elif acct.cool_until > now:
+            if (int(getattr(acct, "credit_exhausted_streak", 0) or 0) > 0
+                    or _is_credit_exhausted_message(acct.last_error)):
+                credit_cooled_until.append(acct.cool_until)
+            else:
+                other_cooled = True
+            reasons.append("%s 冷却中：%s" % (acct.nickname, acct.last_error or "稍后重试"))
     if credit_cooled_until and not other_cooled:
         raise CodeArtsUpstreamError(
             "没有可用的 CodeArts 账号：" + "；".join(reasons[:2]),

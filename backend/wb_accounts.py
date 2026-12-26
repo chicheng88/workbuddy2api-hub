@@ -4062,6 +4062,7 @@ class Account(object):
                 "daily_credit": c_data.get("daily_credit", 0),
                 "today_credit": c_data.get("today_credit", 0),
                 "active": c_data.get("active", True),
+                "updated_iso": wb_time.strftime("%Y-%m-%d %H:%M:%S"),
             }
         except Exception:
             return None
@@ -4090,6 +4091,8 @@ class Account(object):
             if not ok:
                 return recovered
             s_res = recovered
+            headers = self.headers(purpose="billing")
+            headers["X-Client-Platform"] = "web"
         if s_res.get("code") != 0:
             return {"ok": False, "error": s_res.get("msg") or f"code {s_res.get('code')}"}
         s_data = s_res.get("data") or {}
@@ -4223,6 +4226,7 @@ class Account(object):
                 if not ok:
                     return recovered
                 res = recovered
+                headers = self.headers(purpose="billing")
             else:
                 return {"ok": False, "error": err_str}
         data = res.get("data", {}).get("Response", {}).get("Data", {})
@@ -4258,11 +4262,16 @@ class Account(object):
                 "days_left": ep["days_left"],
             }
 
-        prev_checkin = (getattr(self, "credits", {}).get("checkin")
-                        if isinstance(getattr(self, "credits", None), dict) else None)
-        checkin_info = self._fetch_checkin_status(headers) if self.realm == "intl" else prev_checkin
-        if checkin_info is None:
-            checkin_info = prev_checkin
+        prev_credits = getattr(self, "credits", None)
+        prev_checkin = (prev_credits.get("checkin")
+                        if isinstance(prev_credits, dict) else None)
+        prev_updated_iso = (str(prev_credits.get("updated_iso") or "")
+                            if isinstance(prev_credits, dict) else "")
+        checkin_info = self._fetch_checkin_status(headers) if self.realm == "intl" else None
+        if checkin_info is None and isinstance(prev_checkin, dict):
+            checkin_info = dict(prev_checkin)
+            if not checkin_info.get("updated_iso") and prev_updated_iso:
+                checkin_info["updated_iso"] = prev_updated_iso
         self.credits = {
             "remain": tot_remain,
             "used": tot_used,

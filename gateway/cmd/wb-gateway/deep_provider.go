@@ -22,9 +22,10 @@ import (
 var errContentBlocked = errors.New("CodeArts content blocked by upstream moderation")
 
 type providerTiming struct {
-	start time.Time
-	first time.Duration
-	done  time.Time
+	start             time.Time
+	first             time.Duration
+	done              time.Time
+	truncatedToolCall string
 }
 
 // Only the structured moderation code exempts a rejection from account
@@ -43,14 +44,29 @@ func codeArtsBlocked(obj providerObject) bool {
 
 func isCodeArtsCreditExhausted(code, text string) bool {
 	switch strings.ToUpper(strings.TrimSpace(code)) {
-	case "TM.00001041", "TM.00001050", "CREDIT_EXHAUSTED":
+	case "TM.00001050", "CREDIT_EXHAUSTED":
 		return true
 	}
 	low := strings.ToLower(text)
 	for _, sig := range []string{
-		"tm.00001041", "tm.00001050", "credit_exhausted",
+		"tm.00001050", "credit_exhausted",
 		"积分已耗尽", "积分不足", "credit exhausted", "credits exhausted",
 		"insufficient credit", "insufficient credits",
+	} {
+		if strings.Contains(low, sig) {
+			return true
+		}
+	}
+	return false
+}
+
+func isCodeArtsConcurrency(code, text string) bool {
+	if strings.EqualFold(strings.TrimSpace(code), "TM.00001041") {
+		return true
+	}
+	low := strings.ToLower(text)
+	for _, sig := range []string{
+		"tm.00001041", "并发会话", "concurrent session", "maximum number of active",
 	} {
 		if strings.Contains(low, sig) {
 			return true
@@ -408,6 +424,10 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 			if g.deep != nil && g.deep.pool != nil && account.UID != "" {
 				g.deep.pool.CooldownAccount(account.UID, 10*time.Minute)
 			}
+		} else if realm == "codearts" && (status == http.StatusBadRequest || status == http.StatusTooManyRequests) && isCodeArtsConcurrency(errCode, rawErrText+" "+errMsg) {
+			// Concurrent session limit (TM.00001041) is transient; rotate on 429
+			// without parking the whole account for 10 minutes.
+			status = http.StatusTooManyRequests
 		}
 		logSnippet := errMsg
 		if logSnippet == "" {
@@ -493,6 +513,9 @@ func (g *gateway) deepProvider(w http.ResponseWriter, r *http.Request, account d
 			// Do not charge the final downstream JSON write or the credit sample
 			// to model generation time.
 			pt.done = time.Now()
+		}
+		if len(timing) > 0 && timing[0] != nil && result.TruncatedToolCall != "" {
+			timing[0].truncatedToolCall = result.TruncatedToolCall
 		}
 		final, usage, err = result.Final, input.usage, translateErr
 		if input.blocked {

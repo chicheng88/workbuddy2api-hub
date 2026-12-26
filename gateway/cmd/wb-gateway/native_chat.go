@@ -625,11 +625,16 @@ type trackedStreamTool struct {
 	overflow bool
 }
 
+type anonToolKey int
+
 // streamToolCallTracker accumulates streamed tool_calls[].function.arguments
 // by index/id and verifies JSON validity at stream end without mutating bytes.
 type streamToolCallTracker struct {
-	calls map[any]*trackedStreamTool
-	order []any
+	calls   map[any]*trackedStreamTool
+	order   []any
+	idToKey map[string]any
+	lastKey any
+	anonSeq int
 }
 
 func (tr *streamToolCallTracker) observe(chunk map[string]any) {
@@ -641,14 +646,33 @@ func (tr *streamToolCallTracker) observe(chunk map[string]any) {
 			if tc == nil {
 				continue
 			}
+			id := chatString(tc["id"])
 			var key any
 			if n, ok := tc["index"].(float64); ok {
 				key = int(n)
-			} else if id := chatString(tc["id"]); id != "" {
-				key = id
+				if id != "" {
+					if tr.idToKey == nil {
+						tr.idToKey = map[string]any{}
+					}
+					tr.idToKey[id] = key
+				}
+			} else if id != "" {
+				if prev, exists := tr.idToKey[id]; exists {
+					key = prev
+				} else {
+					key = id
+					if tr.idToKey == nil {
+						tr.idToKey = map[string]any{}
+					}
+					tr.idToKey[id] = id
+				}
+			} else if tr.lastKey != nil {
+				key = tr.lastKey
 			} else {
-				key = len(tr.order)
+				tr.anonSeq++
+				key = anonToolKey(tr.anonSeq)
 			}
+			tr.lastKey = key
 			tr.append(key, chatMap(tc["function"]), false)
 		}
 		if fc := chatMap(delta["function_call"]); chatString(fc["name"]) != "" || chatString(fc["arguments"]) != "" {

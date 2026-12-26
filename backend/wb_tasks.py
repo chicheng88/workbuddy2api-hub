@@ -2175,10 +2175,10 @@ def sweep_growth_tasks(account, *, gap=0.3):
                 cur, tgt = 0.0, 0.0
             if status == "claimed":
                 continue
-            if status == "not_accepted":
-                to_accept[mp].append(code)
-            elif status == "completed" or (tgt > 0 and cur >= tgt):
+            if status == "completed" or (tgt > 0 and cur >= tgt):
                 to_claim.append((code, mp))
+            elif status == "not_accepted" and str(t.get("task_type") or "").strip().lower() != "auto":
+                to_accept[mp].append(code)
 
         for mp in (False, True):
             codes = to_accept[mp]

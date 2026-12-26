@@ -1505,13 +1505,13 @@ button.page-nav-top:hover{background:var(--panel2);border-color:var(--accent);co
      收到 0 9px、分组间距 3px、分组内边距 2px 后，两排各 4 个按钮都能放下，
      高度仍是 36px，触控尺寸不变；字号保持 11.5px 不动，文字宽度与 390px
      视口一致。 */
-  #accountsBody .toolbar .tb-group{gap:3px;padding:2px}
+  #accountsBody #accountToolbar .tb-group{gap:3px;padding:2px}
   html[data-ui="next"] #accountsBody .toolbar .tb-group button.sec{
     min-height:36px!important;height:36px;padding:0 9px!important;
     display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;
   }
   html[data-ui="next"] #accountsBody .toolbar > button,
-  html[data-ui="next"] #accountsBody .toolbar .tb-checkin button{
+  html[data-ui="next"] #accountsBody .toolbar .tb-group.tb-checkin button.sec{
     padding:0 10px!important;
   }
 }
@@ -20989,7 +20989,7 @@ function intlTaskCurrentLabel(accts){
 
 function renderIntlTaskAccounts(){
   const all = (typeof window !== 'undefined' && Array.isArray(window.ACCOUNTS)) ? window.ACCOUNTS : [];
-  const accts = all.filter(a => a && a.realm === 'intl' && !a.apiKey && !a.enterpriseId && !a.accountBanned);
+  const accts = all.filter(a => a && a.realm === 'intl' && !a.apiKey && !a.enterpriseId && !a.accountBanned && !isAccountRevokedForTasks(a));
   if(CURRENT_INTL_TASK_UID !== 'all' && !accts.some(a => a.uid === CURRENT_INTL_TASK_UID)){
     CURRENT_INTL_TASK_UID = 'all';
   }
@@ -21051,6 +21051,7 @@ function renderGrowthAccounts(accts){
     ? growthAllRow(accts) + accts.map(growthAccountRow).join('')
     : '<div class="acct-row" style="cursor:default"><span class="nm" style="color:var(--dim)">无国内版账号</span></div>';
   GROWTH_PICKERS.forEach(function(picker){
+    if(picker.key === 'intl') return;
     const list = document.getElementById(picker.list);
     if(list) list.innerHTML = body;
   });
@@ -21060,6 +21061,7 @@ function renderGrowthAccounts(accts){
 /* 进度补齐后只改那一行的进度格，不重建整个面板（保住滚动位置）。 */
 function updateGrowthOption(uid){
   GROWTH_PICKERS.forEach(function(picker){
+    if(picker.key === 'intl') return;
     const list = document.getElementById(picker.list);
     if(!list) return;
     const row = Array.prototype.find.call(
@@ -21495,7 +21497,16 @@ async function sweepGrowthTasks(btn, uidOverride){
           totalAcc += Number(r && r.accepted) || 0;
           totalClaim += Number(r && r.claimed) || 0;
           totalCredit += Number(r && r.credit_added) || 0;
-          totalFail += Number(r && r.failed) || 0;
+          const rFail = Number(r && r.failed) || 0;
+          if(rFail > 0){
+            totalFail += rFail;
+          } else if(r && r.ok === false){
+            totalFail += 1;
+            if(logBox){
+              logBox.innerHTML += '<div style="color:var(--warn)">[' + esc(nick) + '] ' + esc(r.msg || '补领清扫未完成') + '</div>';
+              logBox.scrollTop = logBox.scrollHeight;
+            }
+          }
           const logs = Array.isArray(r && r.logs) ? r.logs : [];
           if(logBox && logs.length){
             const head = '<div style="color:var(--accent);margin-top:4px">[' + (i + 1) + '/' + targets.length + '] ' + esc(nick) + '</div>';
@@ -21658,16 +21669,42 @@ async function runOneTimeTasksForUids(btn, uids){
   return allOk;
 }
 
+let DAILY_BATCH_RUNNING = false;
+const DAILY_SUB_BTNS = ['btnPageIntlCheckin', 'btnPageCheckin', 'btnCatTravel', 'btnRunStreakBonus', 'btnRunNightTask'];
+
+function btnIdleLabel(btn, fallback){
+  if(!btn) return fallback || '';
+  if(!btn.dataset) return btn.textContent || fallback || '';
+  if(!btn.dataset.idleLabel) btn.dataset.idleLabel = btn.textContent || fallback || '';
+  return btn.dataset.idleLabel;
+}
+
+function isAccountRevokedForTasks(a){
+  return !!(a && !a.apiKey && a.refreshRevocationConfirmed === true);
+}
+
 async function runAllDailyTasks(btn, uidOverride, opts){
   opts = opts || {};
-  if(btn){ btn.disabled = true; btn.textContent = '每日任务执行中...'; }
-  const results = [];
-  const failures = [];
   const catBtn = document.getElementById('btnCatTravel');
   const streakBtn = document.getElementById('btnRunStreakBonus');
   const nightBtn = document.getElementById('btnRunNightTask');
   const checkinBtn = document.getElementById('btnPageCheckin');
   const intlCheckinBtn = document.getElementById('btnPageIntlCheckin');
+  const subBtns = [intlCheckinBtn, checkinBtn, catBtn, streakBtn, nightBtn].filter(Boolean);
+  if(DAILY_BATCH_RUNNING || subBtns.some(b => b.disabled)){
+    toast('已有每日任务正在执行，请等待完成', 'info');
+    return false;
+  }
+  DAILY_BATCH_RUNNING = true;
+  const masterIdle = btnIdleLabel(btn, '一键执行每日任务');
+  if(btn){ btn.disabled = true; btn.textContent = '每日任务执行中...'; }
+  subBtns.forEach(b => {
+    btnIdleLabel(b, '');
+    if(b.dataset) b.dataset.batchOwned = '1';
+    b.disabled = true;
+  });
+  const results = [];
+  const failures = [];
   const targets = Array.isArray(uidOverride)
     ? uidOverride.filter(Boolean)
     : [uidOverride];
@@ -21714,7 +21751,13 @@ async function runAllDailyTasks(btn, uidOverride, opts){
     }
     return failures.length === 0;
   } finally {
-    if(btn){ btn.disabled = false; btn.textContent = '一键执行每日任务'; }
+    DAILY_BATCH_RUNNING = false;
+    subBtns.forEach(b => {
+      if(b.dataset) delete b.dataset.batchOwned;
+      b.disabled = false;
+      b.textContent = btnIdleLabel(b, '');
+    });
+    if(btn){ btn.disabled = false; btn.textContent = masterIdle; }
   }
 }
 
@@ -21762,7 +21805,7 @@ function sampleClientCheckinDelayMs(){
 
 function eligibleTaskAccounts(realm){
   const list = (typeof window !== 'undefined' && Array.isArray(window.ACCOUNTS)) ? window.ACCOUNTS : [];
-  return list.filter(a => a && a.realm === realm && taskActive(a) && !a.apiKey && !a.enterpriseId && !a.accountBanned);
+  return list.filter(a => a && a.realm === realm && taskActive(a) && !a.apiKey && !a.enterpriseId && !a.accountBanned && !isAccountRevokedForTasks(a));
 }
 
 function isCheckedInTodayLocal(a){
@@ -21781,9 +21824,14 @@ function shuffleInPlace(arr){
 }
 
 async function runCnTaskWithProgress(btn, opts){
+  const batchOwned = !!(btn && btn.dataset && btn.dataset.batchOwned === '1');
+  if(btn && btn.disabled && !batchOwned) return false;
+  const masterBtn = (!batchOwned && DAILY_SUB_BTNS.includes(btn && btn.id))
+    ? document.getElementById('btnRunAllDailyTasks') : null;
   const explicitUid = taskUidForRequest(opts.uidOverride);
-  const oldText = btn ? btn.textContent : opts.idleLabel;
+  const oldText = btnIdleLabel(btn, opts.idleLabel);
   const targets = (!explicitUid) ? eligibleTaskAccounts('cn') : [];
+  if(masterBtn) masterBtn.disabled = true;
   if(targets.length > 1){
     if(btn){ btn.disabled = true; btn.textContent = opts.progLabel + ' 0/' + targets.length; }
     let okc = 0;
@@ -21809,7 +21857,8 @@ async function runCnTaskWithProgress(btn, opts){
       await loadGrowthTasks();
       return failures.length === 0;
     }finally{
-      if(btn){ btn.disabled = false; btn.textContent = oldText || opts.idleLabel; }
+      if(btn){ if(!batchOwned) btn.disabled = false; btn.textContent = oldText || opts.idleLabel; }
+      if(masterBtn && !DAILY_BATCH_RUNNING) masterBtn.disabled = false;
     }
   }
   if(btn){ btn.disabled = true; btn.textContent = opts.progLabel + '...'; }
@@ -21826,7 +21875,8 @@ async function runCnTaskWithProgress(btn, opts){
     toast(opts.failPrefix + e.message, "bad");
     return false;
   }finally{
-    if(btn){ btn.disabled = false; btn.textContent = oldText || opts.idleLabel; }
+    if(btn){ if(!batchOwned) btn.disabled = false; btn.textContent = oldText || opts.idleLabel; }
+    if(masterBtn && !DAILY_BATCH_RUNNING) masterBtn.disabled = false;
   }
 }
 
@@ -21877,9 +21927,14 @@ function checkinCreditOf(x){
 }
 
 async function runCheckinBatch(btn, opts){
+  const batchOwned = !!(btn && btn.dataset && btn.dataset.batchOwned === '1');
+  if(btn && btn.disabled && !batchOwned) return false;
+  const masterBtn = (!batchOwned && DAILY_SUB_BTNS.includes(btn && btn.id))
+    ? document.getElementById('btnRunAllDailyTasks') : null;
   const realm = opts.realm;
-  const ot = btn ? btn.textContent : '';
+  const ot = btnIdleLabel(btn, '');
   if(btn){ btn.disabled = true; btn.textContent = '补签中...'; }
+  if(masterBtn) masterBtn.disabled = true;
   try{
     let targetUids = null;
     if(opts.explicitUid){
@@ -21901,7 +21956,7 @@ async function runCheckinBatch(btn, opts){
       targetUids.forEach(uid => {
         const a = byUid[uid];
         if(!a) { pending.push(uid); return; }
-        if(!taskActive(a) || a.apiKey || a.enterpriseId || a.accountBanned || (a.realm && a.realm !== realm)){
+        if(!taskActive(a) || a.apiKey || a.enterpriseId || a.accountBanned || isAccountRevokedForTasks(a) || (a.realm && a.realm !== realm)){
           skippedCount += 1;
           return;
         }
@@ -21987,7 +22042,8 @@ async function runCheckinBatch(btn, opts){
     toast(opts.failPrefix + e.message, 'bad');
     return false;
   }finally{
-    if(btn){ btn.disabled = false; btn.textContent = ot; }
+    if(btn){ if(!batchOwned) btn.disabled = false; btn.textContent = ot; }
+    if(masterBtn && !DAILY_BATCH_RUNNING) masterBtn.disabled = false;
   }
 }
 
@@ -23265,15 +23321,20 @@ function limitRow(a){
 // 关联键始终是 uid：切区域、刷新账号都只是重画同一份按 uid 建的表，另一个账号的
 // 事件不会画到这一行上。
 let ACTIVITY_TODAY = {byUid: {}, byUidTask: {}, error: '', loaded: false};
-const ACT_FILTER = {range: '7d', uid: '', task: '', result: ''};
+const ACT_FILTER = {range: '7d', uid: '', task: '', result: '', realm: ''};
 
 const ACTIVITY_TASKS = {checkin: '每日签到', daily_chat: '国际活跃'};
 const ACTIVITY_TRIGGERS = {scheduler: '定时', manual: '手动',
                            account_add: '添加账号', account_import: '导入账号'};
 
 function todayStamp(){
-  const d = new Date();
+  const useBeijing = !!(typeof window !== 'undefined' && window.CURRENT_SETTINGS && window.CURRENT_SETTINGS.stats_tz_beijing);
   const pad = n => String(n).padStart(2, '0');
+  if(useBeijing){
+    const d = new Date(Date.now() + 8 * 3600 * 1000);
+    return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate());
+  }
+  const d = new Date();
   return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
 }
 
@@ -23476,7 +23537,7 @@ async function renderDailyChatPanel(pending, intlAccts){
 // 统一通过 activityStatusOf(a) 判定（以今天真实流水为准，回落到本日本地时间前缀）。
 function updateTaskPageCheckinCards(){
   const allList = window.ACCOUNTS || [];
-  const checkinEligible = a => taskActive(a) && !a.apiKey && !a.enterpriseId && !a.accountBanned;
+  const checkinEligible = a => taskActive(a) && !a.apiKey && !a.enterpriseId && !a.accountBanned && !isAccountRevokedForTasks(a);
   if(typeof renderIntlTaskAccounts === 'function') renderIntlTaskAccounts();
   const intlChkStateEl = document.getElementById("intlTodayCheckinState");
   const intlChkCard = document.getElementById("cardIntlTodayCheckin");
@@ -23590,6 +23651,41 @@ function renderActivityFilters(){
 }
 
 let ACTIVITY_MODAL_ROWS = [];
+let ACTIVITY_RETRY_BUSY = false;
+
+function retryableFailedCheckinUids(rows){
+  const list = (typeof window !== 'undefined' && Array.isArray(window.ACCOUNTS)) ? window.ACCOUNTS : [];
+  const byUid = {};
+  list.forEach(a => { if(a && a.uid) byUid[String(a.uid)] = a; });
+  const today = (typeof todayStamp === 'function') ? todayStamp() : '';
+  const okTodayTs = {};
+  (rows || []).forEach(r => {
+    if(r && r.task === 'checkin' && r.ok && r.uid){
+      const ts = String(r.ts || '').replace('T', ' ');
+      if(!today || ts.startsWith(today)){
+        const u = String(r.uid);
+        if(!okTodayTs[u] || ts > okTodayTs[u]) okTodayTs[u] = ts;
+      }
+    }
+  });
+  const seen = [];
+  const used = new Set();
+  (rows || []).forEach(r => {
+    if(!r || r.task !== 'checkin' || r.ok || !r.uid) return;
+    const u = String(r.uid);
+    if(used.has(u)) return;
+    const acct = byUid[u];
+    if(acct){
+      if(acct.accountBanned || isAccountRevokedForTasks(acct)) return;
+      if(typeof isCheckedInTodayLocal === 'function' && isCheckedInTodayLocal(acct)) return;
+    }
+    const ts = String(r.ts || '').replace('T', ' ');
+    if(okTodayTs[u] && okTodayTs[u] >= ts) return;
+    used.add(u);
+    seen.push(u);
+  });
+  return seen;
+}
 
 function activityHistoryRow(row){
   const uid = String((row && row.uid) || '');
@@ -23627,21 +23723,18 @@ function activityHistoryRow(row){
 
 function updateActivityRetryBtn(){
   const btn = document.getElementById('btnActivityRetry');
-  if(!btn) return;
+  if(!btn || ACTIVITY_RETRY_BUSY) return;
   if(ACT_FILTER.uid){
     btn.style.display = '';
     btn.textContent = '手动重签';
     btn.title = '对该账号发起一次手动签到';
     return;
   }
-  const seen = new Set();
-  (ACTIVITY_MODAL_ROWS || []).forEach(r => {
-    if(r && r.task === 'checkin' && !r.ok && r.uid) seen.add(String(r.uid));
-  });
-  if(seen.size > 0){
+  const seen = retryableFailedCheckinUids(ACTIVITY_MODAL_ROWS);
+  if(seen.length > 0){
     btn.style.display = '';
-    btn.textContent = '重签失败项 (' + seen.size + ')';
-    btn.title = '逐个重签当前列表中签到失败的账号（去重）';
+    btn.textContent = '重签失败项 (' + seen.length + ')';
+    btn.title = '逐个重签当前列表中签到失败的账号（去重，跳过今日已签/异常号）';
   } else {
     btn.style.display = 'none';
   }
@@ -23659,7 +23752,15 @@ function renderActivityHistory(payload, error){
     updateActivityRetryBtn();
     return;
   }
-  const rows = (payload && Array.isArray(payload.rows)) ? payload.rows : [];
+  let rows = (payload && Array.isArray(payload.rows)) ? payload.rows : [];
+  if(ACT_FILTER.realm && typeof window !== 'undefined' && Array.isArray(window.ACCOUNTS)){
+    const realmByUid = {};
+    window.ACCOUNTS.forEach(a => { if(a && a.uid) realmByUid[String(a.uid)] = a.realm || ''; });
+    rows = rows.filter(r => {
+      const rr = (r && r.realm) || (r && r.uid ? realmByUid[String(r.uid)] : '');
+      return !rr || rr === ACT_FILTER.realm;
+    });
+  }
   ACTIVITY_MODAL_ROWS = rows;
   const total = (payload && payload.total != null) ? payload.total : rows.length;
   if(meta) meta.textContent = rows.length ? ('显示 ' + rows.length + ' / ' + total + ' 条') : '';
@@ -23687,6 +23788,7 @@ function openActivityHistoryFailed(realm){
   ACT_FILTER.task = 'checkin';
   ACT_FILTER.result = 'failed';
   ACT_FILTER.uid = '';
+  ACT_FILTER.realm = (realm === 'cn' || realm === 'intl') ? realm : '';
   const mask = document.getElementById('activityHistoryModal');
   if(mask) mask.style.display = 'flex';
   renderActivityFilters();
@@ -23694,7 +23796,8 @@ function openActivityHistoryFailed(realm){
 }
 
 async function retryActivityOne(uid, btn){
-  if(!uid) return;
+  if(!uid || ACTIVITY_RETRY_BUSY) return;
+  ACTIVITY_RETRY_BUSY = true;
   const ot = btn ? btn.textContent : '';
   if(btn){ btn.disabled = true; btn.textContent = '重签中...'; }
   try{
@@ -23717,23 +23820,24 @@ async function retryActivityOne(uid, btn){
   }catch(e){
     toast('手动重签失败: ' + ((e && e.message) || e), 'bad');
   }finally{
-    if(btn){ btn.disabled = false; btn.textContent = ot || '重签'; }
+    ACTIVITY_RETRY_BUSY = false;
+    if(btn){
+      btn.disabled = false;
+      if(btn.id === 'btnActivityRetry') updateActivityRetryBtn();
+      else btn.textContent = ot || '重签';
+    }
   }
 }
 
 async function retryActivityModal(btn){
   if(ACT_FILTER.uid) return retryActivityOne(ACT_FILTER.uid, btn);
-  const seen = [];
-  const used = new Set();
-  (ACTIVITY_MODAL_ROWS || []).forEach(r => {
-    const u = r && r.task === 'checkin' && !r.ok ? String(r.uid || '') : '';
-    if(u && !used.has(u)){ used.add(u); seen.push(u); }
-  });
+  if(ACTIVITY_RETRY_BUSY) return;
+  const seen = retryableFailedCheckinUids(ACTIVITY_MODAL_ROWS);
   if(!seen.length){
     toast('当前列表没有可重签的失败记录', 'info');
     return;
   }
-  const ot = btn ? btn.textContent : '';
+  ACTIVITY_RETRY_BUSY = true;
   if(btn){ btn.disabled = true; btn.textContent = '重签中 0/' + seen.length; }
   const list = (typeof window !== 'undefined' && Array.isArray(window.ACCOUNTS)) ? window.ACCOUNTS : [];
   let okc = 0, failc = 0;
@@ -23763,7 +23867,9 @@ async function retryActivityModal(btn){
     if(typeof loadAccounts === 'function') await loadAccounts();
     if(typeof updateTaskPageCheckinCards === 'function') updateTaskPageCheckinCards();
   }finally{
-    if(btn){ btn.disabled = false; btn.textContent = ot; }
+    ACTIVITY_RETRY_BUSY = false;
+    if(btn){ btn.disabled = false; }
+    updateActivityRetryBtn();
   }
 }
 
@@ -23776,6 +23882,7 @@ function setActivityFilter(name, value){
 // uid 为空表示「全部账号」；从账号行的状态徽章点进来时带上该账号，等于预筛选。
 function openActivityHistory(uid){
   ACT_FILTER.uid = String(uid || '');
+  ACT_FILTER.realm = '';
   const mask = document.getElementById('activityHistoryModal');
   if(mask) mask.style.display = 'flex';
   renderActivityFilters();
@@ -35694,6 +35801,7 @@ let logEntries = [];
 let lastLogId = 0;
 let logFilterLevel = '';
 let logFilterTag = '';
+let logFilterCat = '';
 let logSearchText = '';
 let logAutoRefresh = true;
 let logAutoScroll = true;
@@ -35711,13 +35819,16 @@ const LOG_DOM_MAX = 2000; // 与 logEntries 的缓冲上限一致，超出就从
 function logMatchesFilter(item){
   if(logFilterLevel && item.level !== logFilterLevel) return false;
   if(logFilterTag && item.tag !== logFilterTag) return false;
+  if(logFilterCat && typeof window !== 'undefined' && typeof window.classifyLogError === 'function'){
+    if(window.classifyLogError(item).cat !== logFilterCat) return false;
+  }
   if(logSearchText){
     const haystack = ((item.msg || '') + ' ' + (item.tag || '') + ' ' + (item.time || '')).toLowerCase();
     if(!haystack.includes(logSearchText)) return false;
   }
   return true;
 }
-function logFilterKey(){ return logFilterLevel + '|' + logFilterTag + '|' + logSearchText; }
+function logFilterKey(){ return logFilterLevel + '|' + logFilterTag + '|' + logFilterCat + '|' + logSearchText; }
 /* 顶部文案跟着模式走：落库时报告库里累计多少条历史、并指向设置页的上限；纯内存
    时保持上游原话。data.mode 由 /logs 带回（后端按当前开关判定）。 */
 function updateLogPageHint(data){
@@ -35829,8 +35940,9 @@ function updateLogStats(){
   badge.innerHTML = txt;
 }
 
-function setLogFilterLevel(lvl){
+function setLogFilterLevel(lvl, keepCat){
   logFilterLevel = lvl;
+  if(!keepCat) logFilterCat = '';
   ['All', 'Info', 'Warn', 'Error'].forEach(name => {
     const btn = document.getElementById('btnLogLvl' + name);
     if(btn){
@@ -35887,6 +35999,7 @@ function renderLogTagFilters(){
 
 function setLogFilterTag(tag){
   logFilterTag = tag;
+  logFilterCat = '';
   renderLogTagFilters();
   renderLogs();
 }
@@ -35897,6 +36010,7 @@ function onLogSearchInput(){
   logSearchDebounce = setTimeout(() => {
     const input = document.getElementById('logSearchInput');
     logSearchText = input ? input.value.trim().toLowerCase() : '';
+    logFilterCat = '';
     renderLogs();
   }, 200);
 }
@@ -42354,20 +42468,35 @@ function groupLogAlerts(entries){
     if(typeof raw === 'number' && Number.isFinite(raw)) return raw > 1e12 ? raw : raw * 1000;
     const s = String(raw || '').trim();
     if(!s) return 0;
+    const useBeijing = !!(typeof window !== 'undefined' && window.CURRENT_SETTINGS && window.CURRENT_SETTINGS.stats_tz_beijing);
     if(/^\d{2}:\d{2}:\d{2}/.test(s)){
+      if(useBeijing && typeof todayStamp === 'function'){
+        const t = Date.parse(todayStamp() + 'T' + s.slice(0, 8) + '+08:00');
+        return Number.isFinite(t) ? t : 0;
+      }
       const d = new Date();
       const parts = s.slice(0, 8).split(':').map(Number);
       d.setHours(parts[0] || 0, parts[1] || 0, parts[2] || 0, 0);
       return d.getTime();
     }
-    const t = Date.parse(s.replace(' ', 'T'));
+    const iso = s.replace(' ', 'T');
+    const hasTz = /(?:Z|[+-]\d{2}:?\d{2})$/i.test(iso);
+    const t = Date.parse((useBeijing && !hasTz && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}/.test(iso))
+      ? (iso + '+08:00') : iso);
     return Number.isFinite(t) ? t : 0;
   };
   const summarizeLogErrors = entries => {
     const now = Date.now();
-    const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+    const useBeijing = !!(typeof window !== 'undefined' && window.CURRENT_SETTINGS && window.CURRENT_SETTINGS.stats_tz_beijing);
+    let todayStartMs = 0;
+    if(useBeijing && typeof todayStamp === 'function'){
+      todayStartMs = Date.parse(todayStamp() + 'T00:00:00+08:00') || 0;
+    } else {
+      const todayStart = new Date(); todayStart.setHours(0, 0, 0, 0);
+      todayStartMs = todayStart.getTime();
+    }
     const cutoff = logErrWindow === '1h' ? (now - 3600 * 1000)
-                 : logErrWindow === 'today' ? todayStart.getTime() : 0;
+                 : logErrWindow === 'today' ? todayStartMs : 0;
     const map = new Map();
     for(const e of (entries || [])){
       const lvl = String((e && e.level) || '').toUpperCase();
@@ -42379,12 +42508,15 @@ function groupLogAlerts(entries){
       const sig = lvl + '|' + tag + '|' + cls.cat;
       let g = map.get(sig);
       if(!g){
-        g = {sig, level: lvl, tag, cat: cls.cat, prio: cls.prio, kw: cls.kw, count: 0, lastTs: 0, lastTime: '', sample: ''};
+        g = {sig, level: lvl, tag, cat: cls.cat, prio: cls.prio, kw: cls.kw, count: 0, lastTs: 0, lastMark: 0, lastTime: '', sample: ''};
         map.set(sig, g);
       }
       g.count += 1;
       const msg = String((e && (e.msg || e.message)) || '');
       const timeLabel = String((e && (e.time || e.ts || e.timestamp)) || '');
+      const entryId = Number(e && e.id);
+      const mark = (Number.isFinite(entryId) && entryId > 0) ? entryId : (ts > 0 ? ts : 1);
+      if(mark >= g.lastMark) g.lastMark = mark;
       if(ts >= g.lastTs){
         g.lastTs = ts;
         g.lastTime = timeLabel;
@@ -42395,7 +42527,7 @@ function groupLogAlerts(entries){
     }
     return Array.from(map.values()).map(g => ({
       ...g,
-      acked: Boolean(logErrAckMap[g.sig] && g.lastTs > 0 && logErrAckMap[g.sig] >= g.lastTs),
+      acked: Boolean(logErrAckMap[g.sig] && logErrAckMap[g.sig] >= g.lastMark),
     })).sort((a, b) => (a.acked - b.acked) || (a.prio - b.prio) || (b.count - a.count));
   };
   window.setLogErrorWindow = (win) => {
@@ -42412,7 +42544,7 @@ function groupLogAlerts(entries){
   };
   window.ackAllLogErrors = () => {
     const items = summarizeLogErrors(logEntries);
-    items.forEach(g => { if(g.lastTs > 0) logErrAckMap[g.sig] = g.lastTs; else logErrAckMap[g.sig] = Date.now(); });
+    items.forEach(g => { logErrAckMap[g.sig] = g.lastMark || g.lastTs || 1; });
     saveLogErrAcks();
     if(window.renderLogGroups) window.renderLogGroups();
   };
@@ -42468,11 +42600,11 @@ function groupLogAlerts(entries){
       fBtn.textContent = '筛选';
       fBtn.onclick = () => {
         clearTimeout(logSearchDebounce);
-        const searchVal = g.kw || '';
-        el('logSearchInput').value = searchVal;
-        logSearchText = searchVal;
+        el('logSearchInput').value = '';
+        logSearchText = '';
         logFilterTag = g.tag;
-        setLogFilterLevel(g.level);
+        logFilterCat = g.cat;
+        setLogFilterLevel(g.level, true);
       };
       const aBtn = document.createElement('button');
       aBtn.type = 'button';
@@ -42480,7 +42612,7 @@ function groupLogAlerts(entries){
       aBtn.textContent = g.acked ? '已读' : '标为已读';
       aBtn.disabled = g.acked;
       aBtn.onclick = () => {
-        logErrAckMap[g.sig] = g.lastTs > 0 ? g.lastTs : Date.now();
+        logErrAckMap[g.sig] = g.lastMark || g.lastTs || 1;
         saveLogErrAcks();
         if(window.renderLogGroups) window.renderLogGroups();
       };

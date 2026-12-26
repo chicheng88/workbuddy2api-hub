@@ -67,13 +67,13 @@ assert.ok(/#accountsBody \.toolbar \.tb-pool button\.sec\{[^}]*white-space:nowra
 const smallPhoneAt = html.indexOf('@media (max-width: 400px){');
 assert.ok(smallPhoneAt > 0, '找不到 ≤400px 的小屏媒体块');
 const smallPhoneBlock = html.slice(smallPhoneAt, html.indexOf('\n}', smallPhoneAt));
-assert.ok(/#accountsBody \.toolbar \.tb-group\{gap:3px;padding:2px\}/.test(smallPhoneBlock),
+assert.ok(/#accountsBody #accountToolbar \.tb-group\{gap:3px;padding:2px\}/.test(smallPhoneBlock),
   '≤400px 下账号工具栏分组间距应收到 3px / 内边距 2px');
 assert.ok(
   /html\[data-ui="next"\] #accountsBody \.toolbar \.tb-group button\.sec\{\s*min-height:36px!important;height:36px;padding:0 9px!important;/.test(smallPhoneBlock),
   '≤400px 下分组内按钮内边距应收到 0 9px，高度保持 36px');
 assert.ok(
-  /html\[data-ui="next"\] #accountsBody \.toolbar > button,\s*html\[data-ui="next"\] #accountsBody \.toolbar \.tb-checkin button\{\s*padding:0 10px!important;/.test(smallPhoneBlock),
+  /html\[data-ui="next"\] #accountsBody \.toolbar > button,\s*html\[data-ui="next"\] #accountsBody \.toolbar \.tb-group\.tb-checkin button\.sec\{\s*padding:0 10px!important;/.test(smallPhoneBlock),
   '≤400px 下「添加」「+ API Key」「快捷签到」内边距应收到 0 10px');
 
 /* ---- 2. 账号卡与标签列：昵称行 / chip 行 -------------------------------- */

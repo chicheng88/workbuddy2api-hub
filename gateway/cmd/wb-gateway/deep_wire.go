@@ -24,13 +24,15 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 	if profile == "vscode" {
 		msg = turn
 	}
-	var oldTurn, oldConv string
+	var oldTurn, oldConv, ideVer string
 	for k, v := range base {
 		switch strings.ToLower(k) {
 		case "x-conversation-request-id":
 			oldTurn = v
 		case "x-conversation-id":
 			oldConv = v
+		case "x-ide-version":
+			ideVer = strings.TrimSpace(v)
 		}
 	}
 	h := make(map[string]string, len(base)+2)
@@ -94,11 +96,18 @@ func prepareDeepWire(plan *nativePlan, base map[string]string, profile, model st
 				break
 			}
 		}
-		cliVer := "2.185.0"
-		if profile == "cli" {
-			cliVer = "2.191.9"
+		cliVer := ideVer
+		if cliVer == "" {
+			if profile == "cli" {
+				cliVer = "2.191.9"
+			} else {
+				cliVer = "2.185.0"
+			}
 		}
-		convForWin := h["X-Conversation-ID"]
+		convForWin := newConv
+		if convForWin == "" {
+			convForWin = oldConv
+		}
 		if convForWin == "" {
 			convForWin = turn
 		}
@@ -141,18 +150,34 @@ func deepContextWindowID(seed string) string {
 }
 
 func deepReasoningRequested(data map[string]any) bool {
+	if th := chatMap(data["thinking"]); th != nil {
+		t := strings.ToLower(strings.TrimSpace(chatString(th["type"])))
+		if t == "disabled" {
+			return false
+		}
+		if t == "enabled" {
+			return true
+		}
+	}
+	isActiveEffort := func(v any) bool {
+		s, ok := v.(string)
+		if !ok {
+			return false
+		}
+		switch strings.ToLower(strings.TrimSpace(s)) {
+		case "", "none", "off", "disabled", "disable":
+			return false
+		default:
+			return true
+		}
+	}
 	for _, k := range []string{"reasoning_effort", "reasoningEffort"} {
-		if _, ok := data[k].(string); ok {
+		if isActiveEffort(data[k]) {
 			return true
 		}
 	}
 	if r := chatMap(data["reasoning"]); r != nil {
-		if _, ok := r["effort"].(string); ok {
-			return true
-		}
-	}
-	if th := chatMap(data["thinking"]); th != nil {
-		if strings.EqualFold(strings.TrimSpace(chatString(th["type"])), "enabled") {
+		if isActiveEffort(r["effort"]) {
 			return true
 		}
 	}

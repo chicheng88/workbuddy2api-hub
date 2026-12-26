@@ -209,6 +209,9 @@ class StreamToolCallValidator:
 
     def __init__(self):
         self._calls = {}
+        self._id_to_key = {}
+        self._last_key = None
+        self._anon_seq = 0
 
     def observe_chunk(self, chunk):
         if not isinstance(chunk, dict):
@@ -223,7 +226,20 @@ class StreamToolCallValidator:
                 if not isinstance(tc, dict):
                     continue
                 idx = tc.get("index")
-                key = idx if idx is not None else (tc.get("id") or len(self._calls))
+                tc_id = tc.get("id")
+                if idx is not None:
+                    key = idx
+                    if isinstance(tc_id, str) and tc_id:
+                        self._id_to_key[tc_id] = key
+                elif isinstance(tc_id, str) and tc_id:
+                    key = self._id_to_key.get(tc_id, tc_id)
+                    self._id_to_key.setdefault(tc_id, key)
+                elif self._last_key is not None:
+                    key = self._last_key
+                else:
+                    self._anon_seq += 1
+                    key = ("__anon__", self._anon_seq)
+                self._last_key = key
                 entry = self._calls.get(key)
                 if entry is None:
                     entry = {"name": "", "args": [], "size": 0, "overflow": False}

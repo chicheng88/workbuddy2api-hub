@@ -506,6 +506,8 @@ class AudioEmbeddingRoutes:
             try:
                 account = self._pick_audio_account(realm, model_id, excluded)
             except wb_audio.AudioError as exc:
+                if last_error is not None and exc.code in ("no_usable_account", "account_unavailable"):
+                    break
                 return self._audio_error(exc)
             slot_ok = app.account_slot_acquire(account)
             if not slot_ok:

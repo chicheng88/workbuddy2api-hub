@@ -964,7 +964,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		var code int
 		lease, code, err = d.pool.AcquireLive(r.Context(), load, quota)
 		if err != nil {
-			if (code == 503 || code == 429) && (!started || (status == 429 || status >= 500)) && candidateIndex+1 < len(candidates) && r.Context().Err() == nil && p.current() && (!d.blocked.Load() || requestFreeModel(p, r, secret, requested, chat)) {
+			if (code == 503 || code == 429) && (!started || status == 401 || status == 429 || status >= 500) && candidateIndex+1 < len(candidates) && r.Context().Err() == nil && p.current() && (!d.blocked.Load() || requestFreeModel(p, r, secret, requested, chat)) {
 				candidateIndex++
 				continue
 			}
@@ -991,6 +991,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			reject(code, "admission denied")
 			return
 		}
+		providerErr = nil
+		blocked = false
+		localMediaMessage = ""
 		a := lease.Account
 		if chat && a.Guard != nil && a.Guard.Precheck && a.Guard.Cost == 0 && a.Guard.Applies(input.Model, false) {
 			notifyMissingRate()
@@ -1107,6 +1110,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		attempted = true
 		// Keep the last attempted plan if acquiring a retry lease fails.
 		effort = plan.Effort
+		var providerTruncated string
 		if provider || !chat {
 			if !chat && routeName != "embeddings" {
 				if h := p.Headers[a.UID]; len(h) > 0 && (routeName == "image" || routeName == "video") {
@@ -1128,6 +1132,9 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 					// Use the latest CodeArts attempt's timing, not a failed attempt's.
 					first = timing.first
 					providerDone = timing.done
+					if timing.truncatedToolCall != "" {
+						providerTruncated = timing.truncatedToolCall
+					}
 				} else {
 					first = 0
 					providerDone = time.Time{}
@@ -1176,6 +1183,11 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 			}
 			if status == 0 {
 				status = 200
+			}
+			if providerTruncated != "" && outcome == "completed" {
+				truncatedToolCall = providerTruncated
+				outcome = "upstream_aborted"
+				log.Printf("WARN: 工具调用被剪断（参数 JSON 不完整: %s, model=%s）", truncatedToolCall, model)
 			}
 			break
 		}
@@ -1382,10 +1394,13 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		failureMessage = "工具调用被剪断（参数 JSON 不完整: " + truncatedToolCall + "）"
 		row["truncated_tool_call"] = true
 		row["message"] = failureMessage
-	} else if outcome == "upstream_aborted" && !hasTokenUsage(usage) {
-		failureMessage = "upstream interrupted; usage pending review"
+	}
+	if outcome == "upstream_aborted" && !hasTokenUsage(usage) {
 		row["review_required"] = true
-		row["message"] = failureMessage
+		if row["message"] == nil {
+			failureMessage = "upstream interrupted; usage pending review"
+			row["message"] = failureMessage
+		}
 	}
 	if localMediaMessage != "" && outcome == "failed" {
 		failureMessage = localMediaMessage
@@ -1439,7 +1454,7 @@ func (g *gateway) deepRequest(w http.ResponseWriter, r *http.Request, routeName 
 		}
 	}
 	d.settled.Add(1)
-	if outcome != "completed" {
+	if outcome != "completed" && !(truncatedToolCall != "" && outcome == "upstream_aborted") {
 		if outcome != "client_aborted" {
 			nativeError(streamWriter{w}, bucket, status, written.status != 0, failureMessage)
 		}

@@ -131,6 +131,8 @@ const document = {getElementById: id => elements[id] || null};
 const factory = new Function(
   'document', 'toast', 'doIntlCheckin', 'triggerBuddyCheckin',
   'triggerCatTravel', 'triggerStreakBonus', 'triggerNightTask',
+  'let DAILY_BATCH_RUNNING = false;\n' +
+  'function btnIdleLabel(b, fb){ return (b && b.textContent) || fb || ""; }\n' +
   script.slice(start, end) + '\nreturn runAllDailyTasks;'
 );
 const runAll = factory(document, toast, doIntlCheckin,
@@ -195,6 +197,7 @@ const runAll = factory(document, toast, doIntlCheckin,
   const cardDoc = {getElementById: id => cardEls[id] || null};
   const updateCards = new Function(
     'window', 'document', 'ACTIVITY_TODAY',
+    'function isAccountRevokedForTasks(a){ return !!(a && !a.apiKey && a.refreshRevocationConfirmed === true); }\n' +
     script.slice(taStart, taEnd) + '\n' +
     script.slice(cardActStart, cardActEnd) + '\n' +
     script.slice(cardsStart, cardsEnd) + '\nreturn updateTaskPageCheckinCards;'
@@ -212,6 +215,7 @@ const runAll = factory(document, toast, doIntlCheckin,
   cardWin.ACCOUNTS.push({uid: 'intl-fail', realm: 'intl', tasksEnabled: true});
   const updateCardsFail = new Function(
     'window', 'document', 'ACTIVITY_TODAY',
+    'function isAccountRevokedForTasks(a){ return !!(a && !a.apiKey && a.refreshRevocationConfirmed === true); }\n' +
     script.slice(taStart, taEnd) + '\n' +
     script.slice(cardActStart, cardActEnd) + '\n' +
     script.slice(cardsStart, cardsEnd) + '\nreturn updateTaskPageCheckinCards;'

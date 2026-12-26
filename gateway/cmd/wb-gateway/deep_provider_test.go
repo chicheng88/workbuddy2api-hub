@@ -575,4 +575,54 @@ func TestDeepProviderCodeArtsCreditExhausted400AndStream(t *testing.T) {
 	if _, _, acqErr := g2.deep.pool.Acquire(context.Background(), cfg2, dispatch.Input{Secret: "k", Model: "glm", Realm: "codearts"}, nil); acqErr == nil {
 		t.Fatal("expected account cooled down after embedded SSE TM.00001050")
 	}
+
+	// Named SSE event: error with TM.00001050 -> still maps to 429 and cools down.
+	g3, a3 := providerFixture(t, "codearts", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		io.WriteString(w, "event: error\ndata: {\"error\":{\"code\":\"TM.00001050\",\"message\":\"积分已耗尽\"}}\n\n")
+	})
+	g3.deep = mediaEngine(t, mediaDB(t), "test")
+	w3 := httptest.NewRecorder()
+	body3 := providerInput(t, providerChatFixture)
+	body3["stream"] = true
+	_, status3, err3 := g3.deepProvider(w3, httptest.NewRequest("POST", "/", nil), a3, "chat", body3, "glm")
+	if err3 == nil || status3 != http.StatusTooManyRequests {
+		t.Fatalf("event:error got status=%d err=%v, want 429", status3, err3)
+	}
+	cfg3 := dispatch.Config{
+		Keys:     []dispatch.Key{{Enabled: true, Secret: "k", ID: "k"}},
+		Accounts: []dispatch.Account{a3},
+	}
+	if _, _, acqErr := g3.deep.pool.Acquire(context.Background(), cfg3, dispatch.Input{Secret: "k", Model: "glm", Realm: "codearts"}, nil); acqErr == nil {
+		t.Fatal("expected account cooled down after SSE event:error TM.00001050")
+	}
+
+	// TM.00001041 is concurrent session limit (NOT credit exhaustion): maps to 429 without 10m account cooldown.
+	if isCodeArtsCreditExhausted("TM.00001041", "并发会话上限") {
+		t.Fatal("TM.00001041 must NOT be classified as credit exhaustion")
+	}
+	if !isCodeArtsConcurrency("TM.00001041", "") {
+		t.Fatal("expected TM.00001041 recognized as concurrency limit")
+	}
+	g4, a4 := providerFixture(t, "codearts", func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		io.WriteString(w, `{"error_code":"TM.00001041","error_msg":"并发会话已满"}`)
+	})
+	g4.deep = mediaEngine(t, mediaDB(t), "test")
+	w4 := httptest.NewRecorder()
+	body4 := providerInput(t, providerChatFixture)
+	body4["stream"] = true
+	_, status4, err4 := g4.deepProvider(w4, httptest.NewRequest("POST", "/", nil), a4, "chat", body4, "glm")
+	if err4 == nil || status4 != http.StatusTooManyRequests {
+		t.Fatalf("TM.00001041 got status=%d err=%v, want 429", status4, err4)
+	}
+	cfg4 := dispatch.Config{
+		Keys:     []dispatch.Key{{Enabled: true, Secret: "k", ID: "k"}},
+		Accounts: []dispatch.Account{a4},
+	}
+	if lease, _, acqErr := g4.deep.pool.Acquire(context.Background(), cfg4, dispatch.Input{Secret: "k", Model: "glm", Realm: "codearts"}, nil); acqErr != nil {
+		t.Fatalf("TM.00001041 must NOT park whole account for 10m: %v", acqErr)
+	} else {
+		lease.Release(200)
+	}
 }

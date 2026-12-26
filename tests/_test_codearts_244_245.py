@@ -180,6 +180,92 @@ class CodeArts245CreditBackoffTests(unittest.TestCase):
         self.assertGreaterEqual(retry_after, 1)
         self.assertLessEqual(retry_after, 305)
 
+    def test_tm1041_not_credit_exhausted_and_streak_resets(self):
+        self.assertFalse(wb_codearts._is_credit_exhausted_message("TM.00001041 并发会话"))
+        self.assertTrue(wb_codearts._is_credit_exhausted_message("TM.00001050 积分已耗尽"))
+
+        pool, _ = self._make_pool(count=1, credit_cooldown=600.0)
+        acct = pool.accounts[0]
+        acct.credit_exhausted_streak = 4
+        acct.cool_until = time.time() + 600
+        acct.last_error = "积分已耗尽"
+        # update_auth during active cooldown must preserve last_error
+        acct.update_auth({"cloud_dragon_token": "tok-new", "expires_at": time.time() + 7200})
+        self.assertEqual(acct.last_error, "积分已耗尽")
+        pool.clear_cooldown(acct.uid)
+        self.assertEqual(acct.credit_exhausted_streak, 0)
+        acct.credit_exhausted_streak = 3
+        pool.enable(acct.uid)
+        self.assertEqual(acct.credit_exhausted_streak, 0)
+        acct.credit_exhausted_streak = 3
+        pool.note_error(acct, "other error", soft=True, cooldown=60.0)
+        self.assertEqual(acct.credit_exhausted_streak, 0)
+
+    def test_open_chat_all_cooled_respects_allowed_accounts(self):
+        pool, accounts_dir = self._make_pool(count=2, credit_cooldown=600.0)
+        cfg = {"enabled": True, "accounts_dir": accounts_dir}
+        soon = time.time() + 300.0
+        pool.accounts[0].cool_until = soon
+        pool.accounts[0].last_error = "积分已耗尽"
+        pool.accounts[0].credit_exhausted_streak = 1
+        # Account 1 is cooled for a non-credit reason and excluded by allowed_accounts
+        pool.accounts[1].cool_until = soon
+        pool.accounts[1].last_error = "rate limit"
+        with mock.patch.object(wb_codearts, "pool_for", return_value=pool):
+            with self.assertRaises(wb_codearts.CodeArtsUpstreamError) as ctx:
+                wb_codearts.open_chat(cfg, {"model": "glm-5.2"}, allowed_accounts={pool.accounts[0].uid})
+        self.assertEqual(ctx.exception.status, 429)
+        self.assertEqual(ctx.exception.code, "CREDIT_EXHAUSTED")
+        self.assertNotIn("acct-1", str(ctx.exception))
+
+    def test_anthropic_codearts_429_emits_reset_at_and_retry_after(self):
+        future = int(time.time()) + 240
+        captured = {}
+
+        class FakeApp:
+            def record_error(self, *args, **kwargs):
+                pass
+            def _usable_reset_epoch(self, val):
+                return int(val) if val else None
+            def parse_rate_limit_reset(self, msg):
+                return None
+            def rate_limit_reset_note(self, epoch):
+                return f" (resets at {epoch})"
+            def rate_limit_headers(self, epoch):
+                return [("X-RateLimit-Reset", str(epoch))]
+            def anthropic_error_obj(self, code, message, err_type=None):
+                return {"type": "error", "error": {"type": err_type, "message": message}}
+
+        class DummyHandler(wb_classic_providers.ProviderRoutes, wb_http_core.HttpTransport):
+            def _key_id(self):
+                return "k1"
+            def _handle_expect_continue(self):
+                pass
+            def _discard_body(self):
+                pass
+            def _json(self, code, obj):
+                captured["code"] = code
+                captured["obj"] = obj
+                captured["headers"] = dict(self._json_extra_headers or [])
+
+        old_prov_app = wb_classic_providers.app if hasattr(wb_classic_providers, "app") else None
+        old_core_app = wb_http_core.app if hasattr(wb_http_core, "app") else None
+        fake = FakeApp()
+        wb_classic_providers.initialize(fake)
+        wb_http_core.initialize(fake)
+        try:
+            handler = DummyHandler()
+            exc = wb_codearts.CodeArtsUpstreamError(
+                "积分已耗尽", status=429, code="CREDIT_EXHAUSTED", reset_at=future)
+            handler._codearts_anthropic_error("glm-5.2", exc, time.time(), "codearts")
+        finally:
+            wb_classic_providers.initialize(old_prov_app)
+            wb_http_core.initialize(old_core_app)
+
+        self.assertEqual(captured["code"], 429)
+        self.assertIn("Retry-After", captured["headers"])
+        self.assertIn("X-RateLimit-Reset", captured["headers"])
+
 
 if __name__ == "__main__":
     unittest.main()
