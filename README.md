@@ -209,6 +209,9 @@ python -X utf8 tests/run_all.py
 
 ### Unreleased
 
+- 语音（TTS/ASR）所有账号都失败时，不再统一回一句无信息量的 `502 {"code":"audio_upstream_failed","message":"audio request failed on every account"}`。上游真实的拒绝原因（401、402/429、5xx、AudioError、传输层异常）此前在换号重试里被逐个丢弃，排查时几种完全不同的故障长得一模一样。现在 `wb_audio.exhausted_error(last)` 保留最后一次失败的 code / message / detail（状态码仍是 502，没有失败记录时回退原文案），传输层异常单列 `audio_transport_error`。
+- When every audio (TTS/ASR) account fails, the gateway no longer answers with the blank `502 {"code":"audio_upstream_failed","message":"audio request failed on every account"}`. The real upstream reasons (401, 402/429, 5xx, `AudioError`, transport errors) were dropped on each retry, making very different failures look identical in logs. `wb_audio.exhausted_error(last)` now keeps the last failure's code / message / detail (status stays 502, falling back to the old text when there is no recorded failure), and transport errors get their own `audio_transport_error` code.
+
 - 统计时区开关（`stats_tz_beijing`）对签到 / 活跃的当日闸门与积分包时间戳不生效：`can_checkin()` / `can_daily_chat()` / `can_report_activity()` 与 `_mark_checkin_done()` 用宿主机 `time.strftime` 判定「今天」，积分包的 `create_time` / 到期解析 / 查询起点与 `credits.updated_iso` 也是宿主机时区，导致跨零点闸门和活动历史的动作关联在 UTC 宿主机上整体差 8 小时。现在这些写入与比较统一走 `wb_time`，开关关闭时行为与原实现一致。
 - The statistics timezone switch (`stats_tz_beijing`) did not reach the check-in / activity day gates or credit-package stamps: `can_checkin()` / `can_daily_chat()` / `can_report_activity()` and `_mark_checkin_done()` compared "today" with host `time.strftime`, and package `create_time` / expiry parsing / query start plus `credits.updated_iso` used the host timezone too, shifting cross-midnight gates and activity-history action linkage by 8 hours on UTC hosts. These writes and comparisons now go through `wb_time`, which passes through unchanged when the switch is off.
 
